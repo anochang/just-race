@@ -1,0 +1,34 @@
+﻿APEX V1.1.5 车辆数据说明
+
+选车页的上方第一组为所选年款/相近配置的实车规格参考。重量为约值；不同国家、装备及测量口径可能不同，动力参数不代表已按实车遥测逐项标定。以下为车厂公开资料：
+Mazda MX-5 ND 2.0 184 PS（英国2024款规格，所列1128 kg含75 kg驾驶员，页面换算约1053 kg）
+https://media-assets.mazda.eu/raw/upload/mazdauk/globalassets/uk/pdfs/fy159/p2/4.09.24/mx-5/mx-5-price-and-spec-sept-2024.pdf
+BMW M4 Competition G82 后驱（2021）
+https://www.press.bmwgroup.com/deutschland/article/attachment/T0326324DE/472230
+https://newsroom.bmwgroup.com/global/the-new-bmw-m3-sedan-and-bmw-m3-competition-sedan-the-new-bmw-m4-coupe-and-bmw-m4-competition-coupe
+Porsche 911 GT3 RS 992（2022公布）
+https://download.newsroom.porsche.com/dam/jcr%3A1d390f77-93c3-49c0-89c7-634f5f02b26a/S22_3515_en.pdf
+Nissan GT-R R35 Premium（日规输出参考570 PS、637 Nm；美规2023 Premium整备重量3935磅约1785 kg）
+https://global.nissannews.com/en/releases/230113-01-e
+https://usa.nissannews.com/en-US/releases/2023-nissan-gt-r-press-kit
+Toyota GR Supra A90 3.0（美国2024车型，382 hp、368 lb-ft、3400 lb，换算387 PS、500 Nm、1542 kg）
+https://www.toyota.com/content/dam/toyota/brochures/pdf/2024/grsupra_ebrochure.pdf
+
+游戏性能测试：V1.1.5自动挡、同一车辆物理、无遮挡平直测试路面、困难模式无辅助、120 Hz步长。
+车型                    0–60(s)  0–100(s)  110秒极速(km/h)  100–0(m)  130km/h转向响应(rad/s)  200km/h理论侧向抓地(g)
+MX-5 ND                   3.50      6.14      207.7          37.8       0.324                   1.085
+M4 G82                    2.67      4.51      271.4          37.5       0.283                   1.187
+911 GT3 RS                1.70      2.93      277.8          28.9       0.397                   1.815
+GT-R R35                  1.77      3.10      265.3          34.9       0.238                   1.297
+GR Supra A90              2.43      4.17      256.2          35.4       0.349                   1.246
+
+六维性能以本游戏五辆车每项最佳值为100，按比例换算。
+加速 = 2.93 / 0–100时间 × 100
+极速 = 模拟最高速度 / 277.8 × 100
+操控 = 130 km/h相同转向输入0.333秒后的初始横摆角速度 / 0.397 × 100（转向响应指标，不能代表全部操控特性）
+制动 = 28.9 / 100–0制动距离 × 100
+牵引 = 1.70 / 0–60时间 × 100（起步表现指标）
+高速抓地 = 当前模拟轮胎及空气动力模型200 km/h的理论抓地 / 1.815 × 100
+以上是游戏调校对照值，并非真实道路试驾成绩。
+
+中控启动标识为基于汽车品牌的生成式拟真绘制，不是厂商原始车机系统截图或可操作车机功能。
