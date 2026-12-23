@@ -64,6 +64,27 @@ var cam=Camera3D.new()
 var world=Node3D.new()
 var body=Node3D.new()
 var hud=Control.new()
+var mobile_mode=OS.has_feature("android")
+var macos_mode=OS.has_feature("macos")
+var mobile_steering=preload("res://mobile_steering.gd").new()
+var mobile_offset=Vector2.ZERO
+var mobile_screen:TextureRect
+var mobile_background:ColorRect
+var pedal_touches={}
+var menu_finger=-1
+var calibration_flash=0.
+var mobile_layout_open=false
+var mobile_layout_positions={}
+var mobile_layout_draft={}
+var layout_drag_control=""
+var layout_drag_finger=-1
+var layout_drag_offset=Vector2.ZERO
+var layout_save_failed=false
+const MOBILE_BUTTONS={"brake":"刹车","gas":"油门","down":"− 降挡","up":"+ 升挡","pause":"暂停","calibrate":"校准","recover":"回正"}
+const LAYOUT_SETTINGS_BUTTON=Rect2(374,531,290,47)
+const LAYOUT_PAUSE_BUTTON=Rect2(744,603,176,40)
+const MOBILE_SIZES=[Vector2i(768,432),Vector2i(1280,720),Vector2i(1600,900),Vector2i(1920,1080)]
+
 var font=SystemFont.new()
 var selected=0
 
@@ -107,7 +128,14 @@ var shift=0.0
 var crt=ShaderMaterial.new()
 var low=SubViewport.new()
 func setup_video():
- low.size=SIZES[quality]
+ if mobile_mode:
+  get_window().content_scale_aspect=Window.CONTENT_SCALE_ASPECT_EXPAND
+  Engine.max_fps=60
+  mobile_background=ColorRect.new()
+  mobile_background.color=Color("111821")
+  mobile_background.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  add_child(mobile_background)
+ low.size=MOBILE_SIZES[quality] if mobile_mode else SIZES[quality]
  low.render_target_update_mode=SubViewport.UPDATE_ALWAYS
  add_child(low)
  var screen=TextureRect.new()
@@ -155,6 +183,7 @@ void fragment(){
 """
  screen.material=crt
  add_child(screen)
+ mobile_screen=screen
 func _ready():
  DisplayServer.window_set_title("Just Race")
  setup_video()
@@ -163,8 +192,14 @@ func _ready():
 
 
  cfg.load("user://results.cfg")
- quality=cfg.get_value("display","v06_quality",3)
+ quality=cfg.get_value("display","v06_quality",2 if mobile_mode else 3)
  manual_transmission=cfg.get_value("controls","manual_transmission",false)
+ var saved_layout=cfg.get_value("controls","mobile_layout",{})
+ if saved_layout is Dictionary:
+  for control in MOBILE_BUTTONS:
+   var position=saved_layout.get(control)
+   if position is Vector2 and position.is_finite():
+    mobile_layout_positions[control]=position.clamp(Vector2.ZERO,Vector2.ONE)
  low.add_child(world)
  low.add_child(guide)
  guide_mat=ShaderMaterial.new()
@@ -182,6 +217,10 @@ func _ready():
  env.fog_density=0.0011
  env.fog_sky_affect=0.0
  env.fog_light_color=Color("c5daea")
+ if mobile_mode:
+  env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+  env.ambient_light_color=Color("c6d8ec")
+  env.ambient_light_energy=.78
  cam.environment=env
  race_environment=env
  setup_showroom()
@@ -189,6 +228,16 @@ func _ready():
  font.antialiasing=TextServer.FONT_ANTIALIASING_GRAY
  font.font_names=["Microsoft YaHei UI","Microsoft YaHei","Arial"]
  setup_cabin()
+ if mobile_mode or macos_mode:
+  var bundled_font=ResourceLoader.load("res://mobile_ui.ttf")
+  if bundled_font is Font:
+   font=bundled_font
+   num=bundled_font
+   bold=bundled_font
+   gauge_digits=bundled_font
+   gauge_caption=bundled_font
+ if mobile_mode:
+  update_mobile_layout()
  hud.draw.connect(paint)
  var stream=AudioStreamGenerator.new()
  stream.mix_rate=32000
@@ -245,6 +294,11 @@ func category():
   for value in assist: namekey+="_"+str(value)
  return namekey+"_manual" if manual_transmission else namekey
 func reset():
+ pedal_touches.clear()
+ menu_finger=-1
+ if mobile_mode:
+  mobile_steering.reset()
+  calibration_flash=1.5
  clear_slip()
  drift_peak=0.
  gear_time=0.
@@ -600,6 +654,9 @@ func box(parent,size,at,col):
  b.mesh.size=size
  b.position=at
  b.material_override=mat(Color(col))
+ if mobile_mode:
+  b.material_override.shading_mode=BaseMaterial3D.SHADING_MODE_PER_PIXEL
+  b.material_override.roughness=.76
  parent.add_child(b)
  return b
 func build():
@@ -644,6 +701,12 @@ func build():
   strip(0,1,-6.4+i*0.8,-5.6+i*0.8,0.035,0.035,Color.WHITE if i%2 else Color.BLACK)
  commit_zone()
  add_track_decor()
+ if mobile_mode:
+  var sun=DirectionalLight3D.new()
+  sun.rotation_degrees=Vector3(-48.,-38.,0.)
+  sun.light_energy=.95
+  sun.light_color=Color("fff1db")
+  world.add_child(sun)
  quality_set(quality)
  cam_yaw=yaw
 func camera_update():
@@ -666,6 +729,9 @@ func camera_update():
 func key(k):
  return float(Input.is_key_pressed(k))
 func _process(dt):
+ if mobile_mode:
+  update_mobile_layout()
+  calibration_flash=maxf(0.,calibration_flash-dt)
  pace_control(dt)
  pace+=dt
  counter+=1
@@ -678,6 +744,10 @@ func _process(dt):
   var turn=key(KEY_RIGHT)-key(KEY_LEFT)
   var throttle=key(KEY_UP)
   var stop=key(KEY_A)
+  if mobile_mode:
+   turn=mobile_steering.update(Input.get_gravity(),Input.get_accelerometer(),Input.get_gyroscope(),dt)
+   throttle=maxf(throttle,mobile_pedal("gas"))
+   stop=maxf(stop,mobile_pedal("brake"))
   if Input.get_connected_joypads().size():
    var pad=Input.get_connected_joypads()[0]
    var axis=Input.get_joy_axis(pad,JOY_AXIS_LEFT_X)
@@ -716,7 +786,20 @@ func _process(dt):
   if count>0: pb.push_buffer(motor.render(count,self))
  hud.queue_redraw()
 func _notification(what):
- if what==NOTIFICATION_APPLICATION_FOCUS_OUT and mode=="drive": mode="pause"
+ if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:
+  pedal_touches.clear()
+  menu_finger=-1
+  layout_drag_control=""
+  layout_drag_finger=-1
+  if mode=="drive": mode="pause"
+ elif mobile_mode and what==NOTIFICATION_WM_GO_BACK_REQUEST:
+  pedal_touches.clear()
+  menu_finger=-1
+  if mobile_layout_open: close_mobile_layout(false)
+  elif mode=="drive": mode="pause"
+  elif mode in ["pause","finish","retry"]: mode="menu"
+  elif history_open: history_open=false
+  elif settings_open: settings_open=false
 func begin():
  leave_showroom()
  load_track()
@@ -762,6 +845,21 @@ func drill(k):
  mode="drive"
  camera_update()
 func _input(e):
+ if mobile_mode and mobile_layout_open:
+  if e is InputEventScreenTouch:
+   layout_pointer(e.position-mobile_offset,e.index,e.pressed and not e.canceled)
+  elif e is InputEventScreenDrag:
+   layout_drag(e.position-mobile_offset,e.index)
+  elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+   layout_pointer(e.position-mobile_offset,-2,e.pressed)
+  elif e is InputEventMouseMotion:
+   layout_drag(e.position-mobile_offset,-2)
+  elif e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+   close_mobile_layout(false)
+  return
+ if mobile_mode and (e is InputEventScreenTouch or e is InputEventScreenDrag):
+  mobile_touch(e)
+  return
  if e is InputEventMouseButton or e is InputEventMouseMotion:
   menu_mouse(e)
   return
@@ -796,7 +894,7 @@ func _input(e):
  if k==KEY_F4:
   set_quality((quality+1)%4)
   return
- if k==KEY_F11:
+ if k==KEY_F11 or (macos_mode and k==KEY_F and e.meta_pressed):
   DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
  if mode=="menu":
   if k==KEY_H:
@@ -830,6 +928,220 @@ func _input(e):
    mode="menu"
    selected=0
   elif mode=="pause" and k in [KEY_ESCAPE,KEY_P,KEY_ENTER]: mode="drive"
+
+func update_mobile_layout():
+ var visible=get_viewport().get_visible_rect().size
+ mobile_offset=Vector2(maxf(0.,(visible.x-1280.)*.5),maxf(0.,(visible.y-720.)*.5))
+ mobile_screen.position=mobile_offset
+ hud.position=mobile_offset
+ mobile_background.size=visible
+
+func mobile_pedal(pedal):
+ return 1. if pedal in pedal_touches.values() else 0.
+
+func mobile_default_bounds(control):
+ var left=20.-mobile_offset.x
+ var right=1110.+mobile_offset.x
+ var secondary_y=230. if manual_transmission or mobile_layout_open else 152.
+ match control:
+  "brake": return Rect2(left,24,150,118)
+  "gas": return Rect2(right,24,150,118)
+  "down": return Rect2(left,152,150,66)
+  "up": return Rect2(right,152,150,66)
+  "pause": return Rect2(left,secondary_y,150,54)
+  "calibrate": return Rect2(right,secondary_y,150,54)
+  "recover": return Rect2(left,secondary_y+66.,150,54)
+ return Rect2()
+
+func mobile_layout_frame():
+ return Rect2(-mobile_offset,Vector2(1280,720)+mobile_offset*2.)
+
+func mobile_layout_limits(size):
+ var frame=mobile_layout_frame()
+ return Rect2(frame.position+Vector2(8,8),frame.size-size-Vector2(16,16))
+
+func mobile_bounds(control):
+ var bounds=mobile_default_bounds(control)
+ var positions=mobile_layout_draft if mobile_layout_open else mobile_layout_positions
+ if positions.has(control):
+  var limits=mobile_layout_limits(bounds.size)
+  bounds.position=limits.position+positions[control]*limits.size
+ return bounds
+
+func layout_normalized(bounds):
+ var limits=mobile_layout_limits(bounds.size)
+ return ((bounds.position-limits.position)/limits.size).clamp(Vector2.ZERO,Vector2.ONE)
+
+func open_mobile_layout():
+ mobile_layout_open=true
+ mobile_layout_draft=mobile_layout_positions.duplicate()
+ layout_drag_control=""
+ layout_drag_finger=-1
+ layout_save_failed=false
+ menu_finger=-1
+ pedal_touches.clear()
+
+func close_mobile_layout(save):
+ if save:
+  cfg.set_value("controls","mobile_layout",mobile_layout_draft)
+  if cfg.save("user://results.cfg")!=OK:
+   cfg.set_value("controls","mobile_layout",mobile_layout_positions)
+   layout_save_failed=true
+   return
+  mobile_layout_positions=mobile_layout_draft.duplicate()
+ mobile_layout_open=false
+ mobile_layout_draft={}
+ layout_drag_control=""
+ layout_drag_finger=-1
+ menu_finger=-1
+
+func layout_preview():
+ var frame=mobile_layout_frame()
+ var area=Rect2(frame.position+Vector2(24,92),frame.size-Vector2(48,176))
+ var factor=minf(area.size.x/frame.size.x,area.size.y/frame.size.y)
+ var size=frame.size*factor
+ return Rect2(area.get_center()-size*.5,size)
+
+func layout_to_preview(point):
+ var frame=mobile_layout_frame()
+ var preview=layout_preview()
+ return preview.position+(point-frame.position)*preview.size/frame.size
+
+func layout_from_preview(point):
+ var frame=mobile_layout_frame()
+ var preview=layout_preview()
+ return frame.position+(point-preview.position)*frame.size/preview.size
+
+func layout_button_bounds(control):
+ var bounds=mobile_bounds(control)
+ return Rect2(layout_to_preview(bounds.position),bounds.size*layout_preview().size/mobile_layout_frame().size)
+
+func layout_footer(x):
+ return Rect2(x,mobile_layout_frame().end.y-66.,170,48)
+
+func layout_pointer(point,finger,pressed):
+ if not pressed:
+  if finger==layout_drag_finger:
+   layout_drag_control=""
+   layout_drag_finger=-1
+  return
+ if layout_drag_control!="": return
+ if layout_footer(365).has_point(point):
+  mobile_layout_draft.clear()
+  layout_save_failed=false
+  return
+ if layout_footer(555).has_point(point):
+  close_mobile_layout(false)
+  return
+ if layout_footer(745).has_point(point):
+  close_mobile_layout(true)
+  return
+ for control in MOBILE_BUTTONS:
+  if layout_button_bounds(control).has_point(point):
+   layout_drag_control=control
+   layout_drag_finger=finger
+   layout_drag_offset=layout_from_preview(point)-mobile_bounds(control).position
+   return
+
+func layout_drag(point,finger):
+ if finger!=layout_drag_finger or layout_drag_control=="": return
+ var bounds=mobile_bounds(layout_drag_control)
+ var limits=mobile_layout_limits(bounds.size)
+ bounds.position=(layout_from_preview(point)-layout_drag_offset).clamp(limits.position,limits.end)
+ for other in MOBILE_BUTTONS:
+  if other!=layout_drag_control and bounds.grow(3.).intersects(mobile_bounds(other)): return
+ for control in MOBILE_BUTTONS:
+  if not mobile_layout_draft.has(control):
+   mobile_layout_draft[control]=layout_normalized(mobile_bounds(control))
+ mobile_layout_draft[layout_drag_control]=layout_normalized(bounds)
+ layout_save_failed=false
+
+func draw_mobile_layout_editor():
+ var frame=mobile_layout_frame()
+ var preview=layout_preview()
+ rect(frame.position.x,frame.position.y,frame.size.x,frame.size.y,Color("151c26"))
+ txt(frame.position.x+30,frame.position.y+42,"按键布局",31,LIME)
+ txt(frame.position.x+30,frame.position.y+72,"拖动任意按钮，保存后生效",20,SOFT)
+ hud.draw_rect(preview,Color("10151e"))
+ var cockpit_area=Rect2(layout_to_preview(Vector2.ZERO),Vector2(1280,720)*preview.size/frame.size)
+ hud.draw_rect(cockpit_area,Color("344957"))
+ var dashboard=Rect2(cockpit_area.position+Vector2(0,cockpit_area.size.y*.52),Vector2(cockpit_area.size.x,cockpit_area.size.y*.48))
+ hud.draw_texture_rect(panels[car],dashboard,false,Color(.62,.62,.62))
+ hud.draw_rect(preview,Color("8295a5"),false,1.)
+ for control in MOBILE_BUTTONS:
+  var accent=Color("e47265") if control=="brake" else (Color("58c9b4") if control=="gas" else Color("9babbd"))
+  mobile_button(layout_button_bounds(control),MOBILE_BUTTONS[control],accent,layout_drag_control==control)
+ menu_button(layout_footer(365),"恢复默认")
+ menu_button(layout_footer(555),"取消")
+ menu_button(layout_footer(745),"保存",true)
+ if layout_save_failed: txt(932,mobile_layout_frame().end.y-34.,"保存失败，请重试",17,HOT)
+
+func mobile_touch(event):
+ var point=event.position-mobile_offset
+ if mode=="drive":
+  if event is InputEventScreenTouch:
+   if not event.pressed or event.canceled:
+    pedal_touches.erase(event.index)
+    if menu_finger==event.index: menu_finger=-1
+    return
+   if mobile_bounds("pause").has_point(point):
+    pedal_touches.clear()
+    menu_finger=-1
+    mode="pause"
+   elif mobile_bounds("calibrate").has_point(point):
+    mobile_steering.reset()
+    calibration_flash=1.5
+   elif mobile_bounds("gas").has_point(point):
+    pedal_touches[event.index]="gas"
+   elif mobile_bounds("brake").has_point(point):
+    pedal_touches[event.index]="brake"
+   elif manual_transmission and mobile_bounds("down").has_point(point):
+    request_shift(-1)
+   elif manual_transmission and mobile_bounds("up").has_point(point):
+    request_shift(1)
+   elif mobile_bounds("recover").has_point(point):
+    if start_countdown>0.: begin()
+    else: recover()
+  return
+ if event is InputEventScreenTouch:
+  if event.pressed and not event.canceled and menu_finger==-1:
+   menu_finger=event.index
+  elif event.index!=menu_finger: return
+  if not event.pressed or event.canceled: menu_finger=-1
+  var mouse_event=InputEventMouseButton.new()
+  mouse_event.button_index=MOUSE_BUTTON_LEFT
+  mouse_event.pressed=event.pressed and not event.canceled
+  mouse_event.position=point
+  menu_mouse(mouse_event)
+ elif event.index==menu_finger:
+  var drag=InputEventMouseMotion.new()
+  drag.position=point
+  drag.relative=event.relative
+  menu_mouse(drag)
+
+func mobile_button(bounds,label,accent,pressed=false):
+ var panel=StyleBoxFlat.new()
+ panel.bg_color=Color(accent.r,accent.g,accent.b,.79) if pressed else Color(.055,.08,.12,.73)
+ panel.border_color=Color(accent.r,accent.g,accent.b,.94)
+ panel.set_border_width_all(2)
+ panel.set_corner_radius_all(14)
+ hud.draw_style_box(panel,bounds)
+ var pixels=28 if bounds.size.y>80 else 20
+ var width=font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x
+ txt(bounds.get_center().x-width*.5,bounds.get_center().y+pixels*.34,label,pixels,Color.WHITE)
+
+func draw_mobile_controls():
+ mobile_button(mobile_bounds("brake"),"刹车",Color("e47265"),mobile_pedal("brake")>0.)
+ mobile_button(mobile_bounds("gas"),"油门",Color("58c9b4"),mobile_pedal("gas")>0.)
+ if manual_transmission:
+  mobile_button(mobile_bounds("down"),"− 降挡",Color("9babbd"))
+  mobile_button(mobile_bounds("up"),"+ 升挡",Color("9babbd"))
+ mobile_button(mobile_bounds("pause"),"暂停",Color("9babbd"))
+ mobile_button(mobile_bounds("calibrate"),"校准",Color("9babbd"),calibration_flash>0.)
+ mobile_button(mobile_bounds("recover"),"回正",Color("9babbd"))
+ if not mobile_steering.calibrated or calibration_flash>0.:
+  rect(453,283,374,42,Color("101920de"))
+  txt(482,310,"保持手机中正" if not mobile_steering.calibrated else "转向已校准",20,LIME)
 
 const INK=Color("081018f1")
 const LIME=Color("ffe05e")
@@ -893,6 +1205,9 @@ func lap_difference(i):
  return "%+.3f 秒"%(times[i]-times[i-1])
 func paint():
  if n==0: return
+ if mobile_layout_open:
+  draw_mobile_layout_editor()
+  return
  if mode=="menu":
   guide.visible=false
   if history_open:
@@ -918,6 +1233,7 @@ func paint():
   return
 
  race_ui()
+ if mobile_mode and mode=="drive": draw_mobile_controls()
  if mode=="retry":
   rect(385,230,510,147)
   txt(426,280,"已驶出赛道" if invalid else "已通过组合弯",27,LIME)
@@ -925,7 +1241,7 @@ func paint():
   txt(426,334,"R 重试    F2 / F3 换速度    Esc 返回",20)
  if mode in ["pause","finish"]:
   rect(0,0,1280,720,Color("05121b91"))
-  txt(325,52,"F4   "+QUALITY[quality]+"画质    /    %d × %d    /    %d FPS"%[low.size.x,low.size.y,frame_rate],18,LIME)
+  txt(325,52,("" if mobile_mode else "F4   ")+QUALITY[quality]+"画质    /    %d × %d    /    %d FPS"%[low.size.x,low.size.y,frame_rate],18,LIME)
   rect(322,72,636,576)
   txt(372,139,"比赛暂停" if mode=="pause" else "计时结果",36,LIME)
   txt(373,182,TRACKS[track]+"    "+CARS[car]+"    "+LEVEL[level]+"    "+("MT" if manual_transmission else "AT"),17,SOFT)
@@ -945,7 +1261,8 @@ func paint():
   menu_button(Rect2(372,544,176,49),"继续" if mode=="pause" else "返回菜单",true)
   menu_button(Rect2(558,544,176,49),"重新比赛")
   menu_button(Rect2(744,544,176,49),"主菜单")
-  txt(375,623,"Enter / Esc  继续     R  重试     M  主菜单",16,SOFT)
+  txt(375,623,"轻触按钮继续或重新比赛" if mobile_mode else "Enter / Esc  继续     R  重试     M  主菜单",16,SOFT)
+  if mobile_mode and mode=="pause": menu_button(LAYOUT_PAUSE_BUTTON,"按键布局")
 
 func road_mat():
  var matl=ShaderMaterial.new()
@@ -954,6 +1271,7 @@ func road_mat():
 shader_type spatial;
 render_mode unshaded,cull_disabled;
 uniform float detail_level;
+uniform float mobile_detail;
 varying vec3 wp;
 void vertex(){wp=VERTEX;}
 float hash(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
@@ -985,6 +1303,14 @@ void fragment(){
    if(detail_level>1.5) c*=1.-.21*step(.965,hash(floor(p*51.)))*UV2.y*detail;
   }
   c+=.046*smoothstep(18.,100.,dist);
+  if(mobile_detail>.5 && detail_level>1.5){
+   float aggregate=noise(p*57.);
+   float facet=clamp(noise(p*52.+vec2(.14,-.09))-aggregate,-.5,.5);
+   c+=vec3(facet*.105+(aggregate-.5)*.035)*detail;
+   float rubber=1.-smoothstep(.08,.39,abs(l-1.06));
+   c*=1.-rubber*(.065+.075*UV2.y)*(.7+.3*noise(p*.8));
+   c+=.014*pow(max(0.,1.-abs(normalize(VERTEX).y)),4.)*vec3(.9,.95,1.);
+  }
  }else if(c.g>c.b*1.18){
   c+=grain*.18+.12*(noise(p*.95)-.5);
   if(detail_level>.5) c+=.15*(noise(p*12.)-.5)*detail;
@@ -1031,14 +1357,16 @@ func quality_set(q):
  budget_mode=0
  time_over=0
  rolling_dt=.0167
- low.size=SIZES[quality]
- if quality==3 and DisplayServer.window_get_size().x<1440:
+ low.size=MOBILE_SIZES[quality] if mobile_mode else SIZES[quality]
+ if not mobile_mode and quality==3 and DisplayServer.window_get_size().x<1440:
   budget_mode=1
   low.size=Vector2i(1280,720)
- low.msaa_3d=Viewport.MSAA_2X if quality>=2 else Viewport.MSAA_DISABLED
+ low.msaa_3d=Viewport.MSAA_2X if quality>=2 and (not mobile_mode or quality==3) else Viewport.MSAA_DISABLED
  cam.far=[365,530,760,890][quality]
 
- if is_instance_valid(surface_mat): surface_mat.set_shader_parameter("detail_level",float(quality))
+ if is_instance_valid(surface_mat):
+  surface_mat.set_shader_parameter("detail_level",float(quality))
+  surface_mat.set_shader_parameter("mobile_detail",1. if mobile_mode else 0.)
  for k in 3:
   for node in tiers[k]:
    node.visible=k<=quality
@@ -1072,6 +1400,20 @@ const ICE=Color("c6d5e3")
 const HOT=Color("ff553d")
 const MINT=Color("51f3ce")
 const SHADE=Color("050b12de")
+func read_image(asset_path):
+ if FileAccess.file_exists(asset_path):
+  var image=Image.new()
+  if image.load_png_from_buffer(FileAccess.get_file_as_bytes(asset_path))==OK:
+   return image
+ # Android export imports source PNGs as textures instead of retaining raw files.
+ var imported=ResourceLoader.load(asset_path,"Texture2D")
+ if imported is Texture2D:
+  var image=imported.get_image()
+  if image.is_compressed(): image.decompress()
+  return image
+ push_error("Missing image: "+asset_path)
+ return Image.create(2,2,false,Image.FORMAT_RGBA8)
+
 func setup_cabin():
  gauge_digits.font_names=["Bahnschrift SemiCondensed","Bahnschrift","Arial"]
  gauge_digits.font_weight=600
@@ -1080,19 +1422,15 @@ func setup_cabin():
  gauge_caption.font_weight=500
  guide.layers=2
  for namefile in ["nd","g82","rs","r35","a90"]:
-  var img=Image.new()
-  img.load_png_from_buffer(FileAccess.get_file_as_bytes("res://"+namefile+".png"))
+  var img=read_image("res://"+namefile+".png")
   panels.append(ImageTexture.create_from_image(img))
  for c in 5:
-  var image=Image.new()
-  image.load_png_from_buffer(FileAccess.get_file_as_bytes("res://cluster%d.png"%c))
+  var image=read_image("res://cluster%d.png"%c)
   clusters.append(ImageTexture.create_from_image(image))
-  var logo=Image.new()
-  logo.load_png_from_buffer(FileAccess.get_file_as_bytes("res://bootlogo%d.png"%c))
+  var logo=read_image("res://bootlogo%d.png"%c)
   boot_logos.append(ImageTexture.create_from_image(logo))
  for c in 5:
-  var img=Image.new()
-  img.load_png_from_buffer(FileAccess.get_file_as_bytes("res://steer%d.png"%c))
+  var img=read_image("res://steer%d.png"%c)
   steering_textures.append(ImageTexture.create_from_image(img))
  num.font_names=["Bahnschrift","Arial"]
  num.font_weight=500
@@ -1105,6 +1443,17 @@ func cabin_frame(dt):
  var angle=steer*[12.4,13.1,11.5,14.5,12.6][car]
  cockpit_wheel_angle=angle
 func pace_control(dt):
+ if mobile_mode:
+  if studio_active or mode!="drive": return
+  rolling_dt=lerpf(rolling_dt,min(.05,dt),.045)
+  time_over=time_over+dt if rolling_dt>.0195 else maxf(0.,time_over-dt*.45)
+  if time_over>1.25 and budget_mode<quality:
+   budget_mode+=1
+   low.size=MOBILE_SIZES[quality-budget_mode]
+   low.msaa_3d=Viewport.MSAA_DISABLED
+   time_over=0.
+   rolling_dt=.0167
+  return
  if studio_active or quality!=3: return
  var win=DisplayServer.window_get_size()
  if win!=last_size:
@@ -1232,37 +1581,37 @@ func race_ui():
   hud.draw_line(Vector2(496,106),Vector2(784,106),LIME,2.)
   txt(591,138,"最后一圈",23,LIME)
  if minimal: return
- var race=TRACKS[track].split(" ")[0]
- rect(24,29,260,100,SHADE)
- rect(24,29,4,100,MINT)
- txt(42,55,("侧滑练习" if practice==3 else ("首弯练习" if practice else "第 %d/%d 圈"%[mini(laps,times.size()+1),laps])),17,Color.WHITE)
- if practice: numeral(235,55,"T1",15,MINT,true,true)
+ var side_shift=maxf(0.,150.-mobile_offset.x) if mobile_mode else 0.
+ rect(24+side_shift,29,260,100,SHADE)
+ rect(24+side_shift,29,4,100,MINT)
+ txt(42+side_shift,55,("侧滑练习" if practice==3 else ("首弯练习" if practice else "第 %d/%d 圈"%[mini(laps,times.size()+1),laps])),17,Color.WHITE)
+ if practice: numeral(235+side_shift,55,"T1",15,MINT,true,true)
  if practice:
-  numeral(42,85,"F6   /   56" if practice==3 else "F2  50   /   F3  130",22,Color.WHITE,false,true)
-  numeral(225,85,"km/h",14,ICE)
-  txt(42,113,"距弯心  %d m"%max(0,(311-idx)*2) if idx<296 else ("向右入弯   →" if idx<314 else "←   准备左转"),16,MINT)
+  numeral(42+side_shift,85,"F6   /   56" if practice==3 else "F2  50   /   F3  130",22,Color.WHITE,false,true)
+  numeral(225+side_shift,85,"km/h",14,ICE)
+  txt(42+side_shift,113,"距弯心  %d m"%max(0,(311-idx)*2) if idx<296 else ("向右入弯   →" if idx<314 else "←   准备左转"),16,MINT)
  else:
-  numeral(40,88,clock(timer),29,Color.WHITE,false,true)
-  numeral(42,114,"BEST    "+clock(prev),15,MINT)
-  rect(24,131,260,29,SHADE)
-  numeral(42,152,"TOTAL    "+clock(total),15)
+  numeral(40+side_shift,88,clock(timer),29,Color.WHITE,false,true)
+  numeral(42+side_shift,114,"BEST    "+clock(prev),15,MINT)
+  rect(24+side_shift,131,260,29,SHADE)
+  numeral(42+side_shift,152,"TOTAL    "+clock(total),15)
  if invalid or (!practice and ghost.size()):
-  rect(299,29,140,36,SHADE)
-  if invalid: txt(317,54,"本圈无效",17,HOT)
-  else: numeral(369,55,"%+.3f"%delta_time,23,MINT if delta_time<=0 else HOT,true,true)
- mapdraw(985,15,261,235)
+  rect(299+side_shift,29,140,36,SHADE)
+  if invalid: txt(317+side_shift,54,"本圈无效",17,HOT)
+  else: numeral(369+side_shift,55,"%+.3f"%delta_time,23,MINT if delta_time<=0 else HOT,true,true)
+ mapdraw(985-side_shift,15,261,235)
  var status=QUALITY[quality]+"画质   "+str(frame_rate)+" FPS"
  var status_width=font.get_string_size(status,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
- var status_at=Vector2(1249-status_width,265)
+ var status_at=Vector2(1249-side_shift-status_width,265)
  hud.draw_string_outline(font,status_at,status,HORIZONTAL_ALIGNMENT_LEFT,-1,13,3,Color(.035,.055,.08,.8))
  txt(status_at.x,status_at.y,status,13,Color(.88,.96,.99,.9))
  if level!=2 and ready_time and cue_dist>0 and speed>cue+3:
   var row=135 if practice else 165
-  rect(24,row,260,36,SHADE)
-  txt(42,row+24,("右弯" if direction(idx+cue_dist/2-3).angle_to(direction(idx+cue_dist/2+3))>0 else "左弯")+"    %d m    /    %d km/h"%[cue_dist,roundi(cue*3.6)],16,HOT if speed>limits[idx] else LIME)
+  rect(24+side_shift,row,260,36,SHADE)
+  txt(42+side_shift,row+24,("右弯" if direction(idx+cue_dist/2-3).angle_to(direction(idx+cue_dist/2+3))>0 else "左弯")+"    %d m    /    %d km/h"%[cue_dist,roundi(cue*3.6)],16,HOT if speed>limits[idx] else LIME)
  if !ready_time and start_countdown==0. and mode=="drive":
   rect(440,220,400,37,Color("071019aa"))
-  txt(463,245,"↑  加速      A  刹车      ← →  转向",17)
+  txt(463,245,"倾斜转向    触屏油门及刹车" if mobile_mode else "↑  加速      A  刹车      ← →  转向",17)
  if warning_hold>0:
   rect(528,107,224,37,SHADE)
   txt(563,132,diagnosis,18,HOT)
@@ -1297,10 +1646,10 @@ func update_showroom():
  if studio_car==car: return
  studio_car=car
  if not preview_cache.has(car):
+  if mobile_mode: preview_cache.clear()
   var textures=[]
   for j in 8:
-   var im=Image.new()
-   im.load_png_from_buffer(FileAccess.get_file_as_bytes("res://show%d_%d.png"%[car,j]))
+   var im=read_image("res://show%d_%d.png"%[car,j])
    textures.append(ImageTexture.create_from_image(im))
   preview_cache[car]=textures
 func leave_showroom():
@@ -1366,7 +1715,7 @@ func draw_menu():
  poly([Vector2(0,0),Vector2(374,0),Vector2(330,720),Vector2(0,720)],"1c2026")
  numeral(30,60,"JUST RACE",36,Color.WHITE,false,true)
  rect(218,30,5,22,LIME)
- numeral(235,59,"1.1.5",15,Color("b4bcc8"))
+ numeral(235,59,"1.1.5.2" if mobile_mode else "1.1.5",15,Color("b4bcc8"))
  rect(28,82,5,28,LIME)
  txt(44,107,"计时赛",28)
  for i in range(5):
@@ -1383,7 +1732,7 @@ func draw_menu():
  menu_choice(419,"圈数",str(laps),3)
  menu_choice(460,"画质",QUALITY[quality],4)
  menu_choice(501,"变速箱","手动挡" if manual_transmission else "自动挡",5)
- txt(35,558,"Q 降挡   /   E 升挡" if manual_transmission else "↑↓  选择    ←→  调整",14,Color("abb4be"))
+ txt(35,558,"倾斜手机转向 · 触屏操作" if mobile_mode else ("Q 降挡   /   E 升挡" if manual_transmission else "↑↓  选择    ←→  调整"),14,Color("abb4be"))
  menu_button(START_BUTTON,"▶   开始驾驶",true)
  menu_button(HISTORY_BUTTON,"历史成绩")
  menu_button(SETTINGS_BUTTON,"设置")
@@ -1394,7 +1743,7 @@ func draw_menu():
  menu_button(Rect2(1200,600,47,43),"›")
  txt(1024,617,"拖动旋转",20)
  txt(1012,640,"8 角度浏览",13,Color("a9b3c2"))
- txt(409,681,"F11 全屏    F2 / F3 / F6 练习    Enter 开始",15,Color("a9b3c2"))
+ txt(409,681,"横屏驾驶    倾斜转向    发车前保持手机中正" if mobile_mode else "F11 全屏    F2 / F3 / F6 练习    Enter 开始",15,Color("a9b3c2"))
 func draw_settings():
  rect(0,0,1280,720,Color("070a10b8"))
  rect(340,109,600,495,Color("23272f"))
@@ -1411,6 +1760,7 @@ func draw_settings():
   hud.draw_line(Vector2(374,y+49),Vector2(904,y+49),Color("414752"),1.)
  txt(374,495,"简单和困难模式自动使用各自预设。",16,SOFT)
  menu_button(Rect2(694,531,210,47),"完成",true)
+ if mobile_mode: menu_button(LAYOUT_SETTINGS_BUTTON,"按键布局")
 func menu_mouse(e):
  menu_hover=e.position
  if mode!="menu":
@@ -1421,6 +1771,7 @@ func menu_mouse(e):
     if practice: drill(practice)
     else: begin()
    elif Rect2(744,544,176,49).has_point(e.position): mode="menu"
+   elif mobile_mode and mode=="pause" and LAYOUT_PAUSE_BUTTON.has_point(e.position): open_mobile_layout()
   return
  if e is InputEventMouseMotion:
   if show_drag and not history_open and not settings_open:
@@ -1435,6 +1786,9 @@ func menu_mouse(e):
   if Rect2(1017,620,198,49).has_point(at): history_open=false
   return
  if settings_open:
+  if mobile_mode and LAYOUT_SETTINGS_BUTTON.has_point(at):
+   open_mobile_layout()
+   return
   if Rect2(694,531,210,47).has_point(at): settings_open=false
   for i in 4:
    var y=224+i*62
@@ -1481,7 +1835,11 @@ func rpm_point(t):
  return Vector2(1084+154.*(t-.45)/.55,588.)
 func virtual_gauge():
  var scale_factor=.83 if car==2 else 1.
- hud.draw_set_transform(Vector2(1252,696)*(1.-scale_factor),0.,Vector2.ONE*scale_factor)
+ var origin=Vector2(1252,696)*(1.-scale_factor)
+ if mobile_mode and mobile_offset.x<150.:
+  scale_factor=.84
+  origin=Vector2(1090.+mobile_offset.x,696)-Vector2(1252,696)*scale_factor
+ hud.draw_set_transform(origin,0.,Vector2.ONE*scale_factor)
  var face=PackedVector2Array([Vector2(977,690),Vector2(977,669),Vector2(981,645),Vector2(993,621),Vector2(1010,603),Vector2(1032,588),Vector2(1056,578),Vector2(1083,574),Vector2(1227,574),Vector2(1241,579),Vector2(1250,592),Vector2(1254,608),Vector2(1254,680),Vector2(1248,691),Vector2(1236,696),Vector2(985,696)])
  var shades=PackedColorArray()
  for pt in face:
@@ -1583,6 +1941,7 @@ func empty_grandstand(i):
   seats.mesh.size=Vector3(.13,.34,.55) if back else Vector3(.47,.10,.55)
   var surface=mat(Color.WHITE)
   surface.vertex_color_use_as_albedo=true
+  if mobile_mode: surface.shading_mode=BaseMaterial3D.SHADING_MODE_PER_PIXEL
   inst.material_override=surface
   seats.instance_count=count
   for row in 7:
@@ -1604,10 +1963,23 @@ func empty_grandstand(i):
  var roof=box(root,Vector3(8.6,.20,47.),Vector3(-3.1,5.84,0),"c9ced1")
  roof.rotation.z=.08
  box(root,Vector3(.18,.32,47.),Vector3(1.1,5.99,0),"596772")
+ if mobile_mode:
+  var detail=Node3D.new()
+  root.add_child(detail)
+  tiers[2].append(detail)
+  for k in range(-3,4):
+   var support=box(detail,Vector3(.13,2.75,.13),Vector3(-5.6,4.65,k*7.),"56616b")
+   support.rotation.z=.88
+   for side in [-1,1]:
+    box(detail,Vector3(.48,.14,.48),Vector3(-6.65,.08,k*7.+side*.16),"8c9498")
+  for row in 7:
+   for aisle in [-11.2,0.,11.2]:
+    box(detail,Vector3(.89,.08,.74),Vector3(-row*.93,.40+row*.36,aisle),"d6d8d8")
+  for k in range(-4,5):
+   box(detail,Vector3(8.4,.045,.12),Vector3(-3.1,5.98,k*5.),"bac3cb")
 func add_track_decor():
  start_lamps.clear()
- var image=Image.new()
- image.load_png_from_buffer(FileAccess.get_file_as_bytes("res://tracklogo%d.png"%track))
+ var image=read_image("res://tracklogo%d.png"%track)
  image.generate_mipmaps()
  var texture=ImageTexture.create_from_image(image)
  var root=sign_root(14,0.)
@@ -1619,6 +1991,16 @@ func add_track_decor():
    var brace=box(root,Vector3(.12,1.3,.12),Vector3(side*8.55,j+0.75,0),"7c858a")
    brace.rotation.x=.63 if j%2==0 else -.63
  box(root,Vector3(17.4,.19,1.35),Vector3(0,5.42,0),"535e66")
+ if mobile_mode:
+  var detail=Node3D.new()
+  root.add_child(detail)
+  tiers[2].append(detail)
+  for i in range(-8,9):
+   box(detail,Vector3(.08,.83,.10),Vector3(i,5.08,-.53),"85919a")
+   var beam=box(detail,Vector3(1.22,.085,.085),Vector3(i,5.08,-.52),"687681")
+   beam.rotation.z=.55 if i%2==0 else -.55
+  for side in [-1,1]:
+   box(detail,Vector3(.51,.16,1.28),Vector3(side*8.55,4.98,0),"a5adb2")
  box(root,Vector3(16.5,1.7,.35),Vector3(0,6.22,0),"152332")
  box(root,Vector3(16.5,.09,.4),Vector3(0,5.40,0),"c7d5dd")
  var ratio=float(texture.get_width())/texture.get_height()
