@@ -1,13 +1,19 @@
-# Just Race v1.1.5.2
+# Just Race v1.1.6
 
-正式增加 Android 和 macOS 平台发行包。
+Windows、Android 和 macOS 三平台同步更新。
 
-## 下载
+- 新增后方跟车视角。五款车采用轻量化外观几何及车型后部贴图，默认 V 键切换，安卓版点击“视角”。
+- Windows 和 macOS 可在主菜单设置或暂停页面自定义驾驶键位，支持保存及恢复默认。Android 保留可拖动的触控布局。
+- 记录每一完成圈的实际用时，包括无效圈，无效圈明确标记并可显示相邻圈速差；历史最佳仍以有效成绩计算。
+- 调整草地行驶参数，可继续加速自行驶回赛道，恢复键可回置车辆并保留实际计时。
+- 移除转向不足、转向过度、推头等驾驶文字提示，新增实时左右横向 G 值指示器。
 
-- Android V1.1.5.2（ARM64 APK）：横屏陀螺仪转向、触屏油门与刹车、自动和手动变速箱、自定义拖动按键布局、保存和恢复默认位置。针对红米 K70 优化画质，实际帧率仍待真机测试。支持覆盖安装。
-- macOS V1.1.5（Universal 2 ZIP）：Apple Silicon 和 Intel 原生架构，兼容原桌面玩法。完整解压后打开 Just Race.app，无需另装运行环境。采用 ad-hoc 签名，未通过 Apple 公证；首次打开可能需在系统设置中确认。尚未在实际 Mac 上运行测试。
-- Windows V1.1.5：[下载原桌面版](https://github.com/anochang/just-race/releases/download/v1.1.5/JustRace-v1.1.5-Windows-x64.zip)。
+## 安装
 
-安卓版通过触控、布局保存、陀螺仪融合逻辑及 APK 签名测试。macOS 版完成双架构、应用签名、资源完整性及导出游戏资源测试。
+- Windows x64：完整解压，运行 JustRace.exe。
+- Android ARM64：安装 APK，支持覆盖上一版并保留设置与成绩。
+- macOS Universal 2：完整解压后打开 Just Race.app，支持 Intel 和 Apple Silicon。使用 ad-hoc 签名，尚未经过 Apple 公证。
 
-Android ARM64 APK and macOS Universal 2 ZIP are available below. The Windows build remains available at the v1.1.5 release.
+三平台安装包通过本地完整性测试，Windows Intel UHD 核显短时测试驾驶舱约 59 FPS，跟车视角约 60 FPS（极高画质动态分辨率 1088×612）。Android 与 macOS 真机性能有待实际设备验证。
+
+All three platforms support cockpit and chase camera, configurable controls, actual lap times with invalid-lap markers, grass recovery and lateral G-force display.

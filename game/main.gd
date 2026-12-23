@@ -16,11 +16,11 @@ var load_f=0.0
 var load_r=0.0
 var lateral_g=0.0
 var pitch=0.0
-var diagnosis=""
-var warning_hold=0.0
 var cam_yaw=0.0
 var travel=0.0
-const view=0
+var view=0
+var rear_model:Node3D
+var rear_model_car=-1
 var race_environment: Environment
 var studio_active=false
 var studio_car=-1
@@ -80,13 +80,21 @@ var layout_drag_control=""
 var layout_drag_finger=-1
 var layout_drag_offset=Vector2.ZERO
 var layout_save_failed=false
-const MOBILE_BUTTONS={"brake":"刹车","gas":"油门","down":"− 降挡","up":"+ 升挡","pause":"暂停","calibrate":"校准","recover":"回正"}
+const MOBILE_BUTTONS={"brake":"刹车","gas":"油门","down":"− 降挡","up":"+ 升挡","pause":"暂停","calibrate":"校准","recover":"回正","view":"视角"}
 const LAYOUT_SETTINGS_BUTTON=Rect2(374,531,290,47)
 const LAYOUT_PAUSE_BUTTON=Rect2(744,603,176,40)
 const MOBILE_SIZES=[Vector2i(768,432),Vector2i(1280,720),Vector2i(1600,900),Vector2i(1920,1080)]
 
 var font=SystemFont.new()
 var selected=0
+const KEY_DEFAULTS={"throttle":KEY_UP,"brake":KEY_A,"left":KEY_LEFT,"right":KEY_RIGHT,"downshift":KEY_Q,"upshift":KEY_E,"recover":KEY_R,"pause":KEY_P,"view":KEY_V}
+const KEY_LABELS={"throttle":"油门","brake":"刹车","left":"左转","right":"右转","downshift":"降挡","upshift":"升挡","recover":"恢复车辆","pause":"暂停","view":"切换视角"}
+var controls_keys=KEY_DEFAULTS.duplicate()
+var keyboard_settings_open=false
+var keyboard_draft={}
+var key_binding_target=""
+var keyboard_message=""
+const HISTORY_TAB=Rect2(808,620,198,49)
 
 var cue=0.0
 var cue_dist=0
@@ -192,6 +200,8 @@ func _ready():
 
 
  cfg.load("user://results.cfg")
+ load_keyboard_bindings()
+ view=clampi(cfg.get_value("display","camera_view",0),0,1)
  quality=cfg.get_value("display","v06_quality",2 if mobile_mode else 3)
  manual_transmission=cfg.get_value("controls","manual_transmission",false)
  var saved_layout=cfg.get_value("controls","mobile_layout",{})
@@ -288,11 +298,22 @@ func load_track():
  for i in range(n*2-1,-1,-1):
   limits[i%n]=min(limits[i%n],sqrt(pow(limits[(i+1)%n],2)+4*[4.6,4.9,5.5,5.1,5.0][car]))
 var history_open=false
+var history_lap_view=false
 func category():
  var namekey="snd7_%d_%d_%d_%d"%[track,(5 if car==3 else car),level,laps]
  if level==1:
   for value in assist: namekey+="_"+str(value)
  return namekey+"_manual" if manual_transmission else namekey
+func lap_history_for(namekey):
+ if cfg.has_section_key(namekey,"lap_history"):
+  return cfg.get_value(namekey,"lap_history",[])
+ var result=[]
+ for race in cfg.get_value(namekey,"history",[]):
+  for i in range(race.size()-1,1,-1):
+   result.append([race[0],i-1,race[i]])
+   if result.size()>=10: return result
+ return result
+
 func reset():
  pedal_touches.clear()
  menu_finger=-1
@@ -312,8 +333,6 @@ func reset():
  load_r=0
  lateral_g=0
  pitch=0
- diagnosis=""
- warning_hold=0
  idx=0
  advance=0
  pos=p(0)
@@ -414,7 +433,7 @@ func step(turn,throttle,stop):
    if next<cue:
     cue=next
     cue_dist=j*2
- var automatic=clamp((speed-limit+1.2)*0.65,0,1)*aid(1)
+ var automatic=0. if grass else clamp((speed-limit+1.2)*0.65,0,1)*aid(1)
  var old_gas=gas
  gas=approach(gas,throttle*(1-max(stop,automatic)),5)
  brake=approach(brake,max(stop,automatic),10)
@@ -481,20 +500,9 @@ func step(turn,throttle,stop):
  drift_age=clamp(drift_age+DT*(1. if loose else -2.),0.,.28)
  drifting=drift_age>.105
  if drifting: drift_peak=max(drift_peak,abs(slip_angle))
- warning_hold-=DT
- if speed>7 and !grass:
-  if drifting:
-   diagnosis="侧滑漂移   %d°"%roundi(abs(slip_angle))
-   warning_hold=.15
-  elif sa_front>7.4 and sa_front>sa_rear+2.3 and abs(steer)>0.065 and abs(spin)<abs(speed*tan(steer)/wb)*0.80:
-   diagnosis="转向不足  ·  推头"
-   warning_hold=0.45
-  elif sa_rear>6 and sa_rear>sa_front+1.5:
-   diagnosis="转向过度  ·  甩尾"
-   warning_hold=0.45
  travel+=speed*DT
  var slope=(heights[(idx+2)%n]-heights[posmod(idx-2,n)])/8
- var drag=0.16+[0.00053,0.00042,0.00048,0.00051,0.00044][car]*speed*speed+abs(fy*sin(steer))+9.81*slope+(3.5 if grass else 0.0)
+ var drag=0.16+[0.00053,0.00042,0.00048,0.00051,0.00044][car]*speed*speed+abs(fy*sin(steer))+9.81*slope+(.62+.022*speed if grass else 0.0)
  speed=max(0,speed+DT*(clamp(rx,-rc,rc)-min(fc,fx)-drag+spin*lateral))
  lateral+=DT*(fy+ry-spin*speed)
  spin+=DT*(((1-static_f)*fy-static_f*ry)*[3.6,3.6,3.6,3.18,3.75][car]/wb-spin*[0.32,0.32,0.32,0.55,0.39][car])
@@ -516,19 +524,23 @@ func step(turn,throttle,stop):
  idx=posmod(best,n)
  offset=(pos-p(idx)).dot(direction(idx).rotated(PI/2))
  if abs(offset)>8: invalid=true
- if pos.distance_to(p(idx))>12: recover()
+
  timer+=DT
  total+=DT
  while advance>=splits.size()*10:
   if splits.size()<ghost.size(): delta_time=timer-ghost[splits.size()]/1000.0
   splits.append(roundi(timer*1000))
- if practice and (advance>410 or invalid):
+ if practice and advance>410:
   ready_time=0
   speed=0
   mode="retry"
   return
  if advance>=n:
   times.append(timer if !invalid else -timer)
+  var lap_log=lap_history_for(record)
+  lap_log.push_front([Time.get_datetime_string_from_system(false,true).substr(5,11),times.size(),roundi(times[-1]*1000)])
+  lap_log.resize(min(10,lap_log.size()))
+  cfg.set_value(record,"lap_history",lap_log)
   if !invalid and (prev==0 or timer<prev):
    prev=timer
    ghost=splits
@@ -568,7 +580,6 @@ func recover():
  steer=0
  sa_front=0
  sa_rear=0
- warning_hold=0
  motor.sync(shift_id)
  pos=p(idx)
  yaw=direction(idx).angle()
@@ -709,6 +720,22 @@ func build():
   world.add_child(sun)
  quality_set(quality)
  cam_yaw=yaw
+func toggle_view():
+ view=1-view
+ cfg.set_value("display","camera_view",view)
+ cfg.save("user://results.cfg")
+ if mode=="drive" or mode=="pause": camera_update()
+
+func ensure_rear_model():
+ if rear_model_car==car and is_instance_valid(rear_model): return
+ if is_instance_valid(rear_model):
+  body.remove_child(rear_model)
+  rear_model.queue_free()
+ rear_model=preload("res://rear_car.gd").new()
+ body.add_child(rear_model)
+ rear_model.build(car,read_image("res://show%d_4.png"%car))
+ rear_model_car=car
+
 func camera_update():
  draw_guide()
  var f=Vector2.from_angle(yaw)
@@ -717,15 +744,27 @@ func camera_update():
  var d=xyz(f,grade).normalized()
  body.position=xyz(pos,h)
  body.look_at(body.position+d)
- body.visible=false
+ body.visible=view==1
  if !ready_time: cam_yaw=yaw
  cam_yaw=lerp_angle(cam_yaw,yaw,1-exp(-get_process_delta_time()*6.5))
- cam.position=body.position+Vector3.UP*1.41-xyz(f.rotated(PI/2),0)*.36
- cam.look_at(cam.position+d-Vector3.UP*(0.231+0.014*brake))
- cam.rotate_object_local(Vector3.FORWARD,clamp(-spin*speed*0.0015,-0.025,0.025))
- cam.fov=57.5+speed*0.052
+ if view==1:
+  ensure_rear_model()
+  rear_model.animate(speed,brake,get_process_delta_time())
+  var chase=xyz(Vector2.from_angle(cam_yaw),0.)
+  cam.position=body.position-chase*6.3+Vector3.UP*2.05
+  cam.look_at(body.position+chase*3.5+Vector3.UP*.85)
+  cam.fov=58.+speed*.045
+ else:
+  cam.position=body.position+Vector3.UP*1.41-xyz(f.rotated(PI/2),0)*.36
+  cam.look_at(cam.position+d-Vector3.UP*(0.231+0.014*brake))
+  cam.rotate_object_local(Vector3.FORWARD,clamp(-spin*speed*0.0015,-0.025,0.025))
+  cam.fov=57.5+speed*0.052
  crt.set_shader_parameter("heading",yaw)
- crt.set_shader_parameter("horizon",108.0-108.0*(0.231+0.014*brake-grade)/tan(deg_to_rad(cam.fov/2)))
+ if view==0:
+  crt.set_shader_parameter("horizon",108.0-108.0*(0.231+0.014*brake-grade)/tan(deg_to_rad(cam.fov/2)))
+ else:
+  var look=-cam.transform.basis.z
+  crt.set_shader_parameter("horizon",108.+108.*look.y/maxf(.01,Vector2(look.x,look.z).length())/tan(deg_to_rad(cam.fov/2.)))
 func key(k):
  return float(Input.is_key_pressed(k))
 func _process(dt):
@@ -741,9 +780,9 @@ func _process(dt):
   pace=0
 
  if mode=="drive":
-  var turn=key(KEY_RIGHT)-key(KEY_LEFT)
-  var throttle=key(KEY_UP)
-  var stop=key(KEY_A)
+  var turn=key(controls_keys.right)-key(controls_keys.left)
+  var throttle=key(controls_keys.throttle)
+  var stop=key(controls_keys.brake)
   if mobile_mode:
    turn=mobile_steering.update(Input.get_gravity(),Input.get_accelerometer(),Input.get_gyroscope(),dt)
    throttle=maxf(throttle,mobile_pedal("gas"))
@@ -845,6 +884,15 @@ func drill(k):
  mode="drive"
  camera_update()
 func _input(e):
+ if keyboard_settings_open:
+  if e is InputEventKey and e.pressed and not e.echo:
+   if e.keycode==KEY_ESCAPE:
+    if key_binding_target!="": key_binding_target=""
+    else: close_keyboard_settings(false)
+   elif key_binding_target!="": bind_keyboard(e.keycode)
+  elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.pressed:
+   keyboard_settings_click(e.position)
+  return
  if mobile_mode and mobile_layout_open:
   if e is InputEventScreenTouch:
    layout_pointer(e.position-mobile_offset,e.index,e.pressed and not e.canceled)
@@ -873,8 +921,11 @@ func _input(e):
    else: mode="drive" if mode=="pause" else "pause"
  if !(e is InputEventKey and e.pressed and !e.echo): return
  var k=e.keycode
- if k in [KEY_Q,KEY_E] and mode=="drive":
-  request_shift(1 if k==KEY_E else -1)
+ if k==controls_keys.view and mode in ["drive","pause"]:
+  toggle_view()
+  return
+ if k in [controls_keys.downshift,controls_keys.upshift] and mode=="drive":
+  request_shift(1 if k==controls_keys.upshift else -1)
   return
  if k==KEY_F5: minimal=!minimal
  if k==KEY_F6:
@@ -889,7 +940,7 @@ func _input(e):
   return
  if mode=="retry":
   if k in [KEY_ESCAPE,KEY_M]: mode="menu"
-  if k in [KEY_R,KEY_ENTER]: drill(practice)
+  if k in [controls_keys.recover,KEY_ENTER]: drill(practice)
   return
  if k==KEY_F4:
   set_quality((quality+1)%4)
@@ -915,19 +966,113 @@ func _input(e):
   if k==KEY_ENTER or k==KEY_SPACE: begin()
   if k==KEY_ESCAPE: get_tree().quit()
  elif mode=="drive":
-  if k==KEY_ESCAPE or k==KEY_P: mode="pause"
-  if k==KEY_R:
+  if k==KEY_ESCAPE or k==controls_keys.pause: mode="pause"
+  if k==controls_keys.recover:
    if practice: drill(practice)
    elif start_countdown>0.: begin()
    else: recover()
  else:
-  if k==KEY_R:
+  if k==controls_keys.recover:
    if practice: drill(practice)
    else: begin()
   elif k==KEY_M or mode=="finish" and k==KEY_ENTER:
    mode="menu"
    selected=0
-  elif mode=="pause" and k in [KEY_ESCAPE,KEY_P,KEY_ENTER]: mode="drive"
+  elif mode=="pause" and k in [KEY_ESCAPE,controls_keys.pause,KEY_ENTER]: mode="drive"
+
+func allowed_binding(code):
+ return code>0 and code not in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_SHIFT,KEY_CTRL,KEY_ALT,KEY_META,KEY_F2,KEY_F3,KEY_F4,KEY_F5,KEY_F6,KEY_F7,KEY_F11]
+
+func load_keyboard_bindings():
+ var saved=cfg.get_value("controls","keyboard",{})
+ if not saved is Dictionary: return
+ var candidate=KEY_DEFAULTS.duplicate()
+ var used=[]
+ for action in KEY_DEFAULTS:
+  var code=saved.get(action,KEY_DEFAULTS[action])
+  if action=="view" and not saved.has(action):
+   for fallback in [KEY_V,KEY_C,KEY_B,KEY_X,KEY_Z,KEY_G,KEY_T,KEY_N,KEY_Y]:
+    if not fallback in used:
+     code=fallback
+     break
+  if not code is int or not allowed_binding(code) or code in used: return
+  candidate[action]=code
+  used.append(code)
+ controls_keys=candidate
+
+func key_name(code):
+ match code:
+  KEY_UP: return "↑"
+  KEY_DOWN: return "↓"
+  KEY_LEFT: return "←"
+  KEY_RIGHT: return "→"
+ return OS.get_keycode_string(code)
+
+func open_keyboard_settings():
+ keyboard_settings_open=true
+ keyboard_draft=controls_keys.duplicate()
+ key_binding_target=""
+ keyboard_message=""
+
+func close_keyboard_settings(save):
+ if save:
+  cfg.set_value("controls","keyboard",keyboard_draft)
+  if cfg.save("user://results.cfg")!=OK:
+   cfg.set_value("controls","keyboard",controls_keys)
+   keyboard_message="保存失败，请重试"
+   return
+  controls_keys=keyboard_draft.duplicate()
+ keyboard_settings_open=false
+ key_binding_target=""
+
+func bind_keyboard(code):
+ if not allowed_binding(code):
+  keyboard_message="此键保留给系统操作，请选择其他键"
+  return
+ var previous=keyboard_draft[key_binding_target]
+ for action in KEY_DEFAULTS:
+  if action!=key_binding_target and keyboard_draft[action]==code:
+   keyboard_draft[action]=previous
+   break
+ keyboard_draft[key_binding_target]=code
+ key_binding_target=""
+ keyboard_message=""
+
+func keyboard_row(index):
+ return Rect2(300+(index/5)*365,144+(index%5)*73,320,64)
+
+func keyboard_settings_click(point):
+ if Rect2(330,575,180,52).has_point(point):
+  keyboard_draft=KEY_DEFAULTS.duplicate()
+  key_binding_target=""
+  keyboard_message=""
+ elif Rect2(550,575,180,52).has_point(point):
+  close_keyboard_settings(false)
+ elif Rect2(770,575,180,52).has_point(point):
+  close_keyboard_settings(true)
+ else:
+  var actions=KEY_DEFAULTS.keys()
+  for i in actions.size():
+   if keyboard_row(i).has_point(point):
+    key_binding_target=actions[i]
+    keyboard_message=""
+    return
+
+func draw_keyboard_settings():
+ rect(0,0,1280,720,Color("111923"))
+ txt(300,78,"键位设置",34,LIME)
+ txt(300,116,"点击要修改的功能，再按下新的按键",20,SOFT)
+ var actions=KEY_DEFAULTS.keys()
+ for i in actions.size():
+  var action=actions[i]
+  var row=keyboard_row(i)
+  rect(row.position.x,row.position.y,row.size.x,row.size.y,Color("22303d" if key_binding_target==action else "202833"))
+  txt(row.position.x+16,row.position.y+42,KEY_LABELS[action],23)
+  menu_button(Rect2(row.position.x+178,row.position.y+10,130,50),"按键…" if key_binding_target==action else key_name(keyboard_draft[action]),key_binding_target==action)
+ txt(300,533,keyboard_message if keyboard_message!="" else "重复键位自动交换，Esc 仍可暂停",17,SOFT)
+ menu_button(Rect2(330,575,180,52),"恢复默认")
+ menu_button(Rect2(550,575,180,52),"取消")
+ menu_button(Rect2(770,575,180,52),"保存",true)
 
 func update_mobile_layout():
  var visible=get_viewport().get_visible_rect().size
@@ -951,6 +1096,7 @@ func mobile_default_bounds(control):
   "pause": return Rect2(left,secondary_y,150,54)
   "calibrate": return Rect2(right,secondary_y,150,54)
   "recover": return Rect2(left,secondary_y+66.,150,54)
+  "view": return Rect2(right,secondary_y+66.,150,54)
  return Rect2()
 
 func mobile_layout_frame():
@@ -966,6 +1112,20 @@ func mobile_bounds(control):
  if positions.has(control):
   var limits=mobile_layout_limits(bounds.size)
   bounds.position=limits.position+positions[control]*limits.size
+ elif control=="view" and not positions.is_empty():
+  var limits=mobile_layout_limits(bounds.size)
+  var candidates=[bounds.position]
+  for y in range(0,7):
+   for x in range(0,9):
+    candidates.append(limits.position+limits.size*Vector2(x/8.,y/6.))
+  for candidate in candidates:
+   var proposed=Rect2(candidate,bounds.size)
+   var occupied=false
+   for other in MOBILE_BUTTONS:
+    if other!="view" and proposed.grow(3.).intersects(mobile_bounds(other)):
+     occupied=true
+     break
+   if not occupied: return proposed
  return bounds
 
 func layout_normalized(bounds):
@@ -1099,6 +1259,8 @@ func mobile_touch(event):
     request_shift(-1)
    elif manual_transmission and mobile_bounds("up").has_point(point):
     request_shift(1)
+   elif mobile_bounds("view").has_point(point):
+    toggle_view()
    elif mobile_bounds("recover").has_point(point):
     if start_countdown>0.: begin()
     else: recover()
@@ -1139,6 +1301,7 @@ func draw_mobile_controls():
  mobile_button(mobile_bounds("pause"),"暂停",Color("9babbd"))
  mobile_button(mobile_bounds("calibrate"),"校准",Color("9babbd"),calibration_flash>0.)
  mobile_button(mobile_bounds("recover"),"回正",Color("9babbd"))
+ mobile_button(mobile_bounds("view"),"视角",Color("9babbd"))
  if not mobile_steering.calibrated or calibration_flash>0.:
   rect(453,283,374,42,Color("101920de"))
   txt(482,310,"保持手机中正" if not mobile_steering.calibrated else "转向已校准",20,LIME)
@@ -1201,31 +1364,47 @@ func mapdraw(x,y,w,h):
  hud.draw_polyline(arrow,Color(.03,.06,.09,.95),1.6,true)
 func lap_difference(i):
  if i==0: return ""
- if times[i]<0 or times[i-1]<0: return "—"
- return "%+.3f 秒"%(times[i]-times[i-1])
+ return "%+.3f 秒"%(absf(times[i])-absf(times[i-1]))
 func paint():
  if n==0: return
  if mobile_layout_open:
   draw_mobile_layout_editor()
   return
+ if keyboard_settings_open:
+  draw_keyboard_settings()
+  return
  if mode=="menu":
   guide.visible=false
   if history_open:
    rect(0,0,1280,720,INK)
-   txt(65,78,"最近十场   /   "+TRACKS[track]+"    "+CARS[car]+"    "+LEVEL[level]+"    "+str(laps)+" 圈    "+("手动挡" if manual_transmission else "自动挡"),24,LIME)
+   txt(65,78,("最近单圈" if history_lap_view else "最近十场")+"   /   "+TRACKS[track]+"    "+CARS[car]+"    "+LEVEL[level]+"    "+str(laps)+" 圈    "+("手动挡" if manual_transmission else "自动挡"),24,LIME)
    var hist=cfg.get_value(category(),"history",[])
    var best=cfg.get_value(category(),"total",0)
    txt(66,131,"最佳单圈   "+clock(cfg.get_value(category(),"lap",0)/1000.0)+"       最佳总成绩   "+clock(best/1000.0),21)
-   txt(66,189,"日期                     总用时             与最佳差距          各圈用时",18,SOFT)
-   if hist.is_empty(): txt(65,252,"当前设置暂无完赛记录",22)
-   for j in hist.size():
-    var row=hist[j]
-    var y=231+40*j
-    txt(66,y,row[0],17)
-    txt(239,y,clock(row[1]/1000.0),17)
-    txt(385,y,"无效" if row.slice(2).min()<0 else "%+.3f"%((row[1]-best)/1000.0),17,LIME)
-    for col in range(2,row.size()): txt(548+(col-2)*129,y,clock(row[col]/1000.0),17,Color.SALMON if row[col]<0 else SOFT)
-   txt(66,665,"H  返回菜单       红色为无效圈，记录按车辆、赛道、难度、辅助设置及圈数分组。",18,LIME)
+   if history_lap_view:
+    txt(66,189,"日期                     圈次                单圈用时                有效性",18,SOFT)
+    var lap_log=lap_history_for(category())
+    if lap_log.is_empty(): txt(65,252,"当前设置暂无单圈记录",22)
+    for j in lap_log.size():
+     var entry=lap_log[j]
+     var y=231+40*j
+     txt(66,y,entry[0],17)
+     txt(239,y,"第 %d 圈"%entry[1],17)
+     txt(385,y,clock(entry[2]/1000.),17,Color.SALMON if entry[2]<0 else SOFT)
+     txt(595,y,"无效" if entry[2]<0 else "有效",17,Color.SALMON if entry[2]<0 else MINT)
+   else:
+    txt(66,189,"日期                     总用时             与最佳差距          各圈用时",18,SOFT)
+    if hist.is_empty(): txt(65,252,"当前设置暂无完赛记录",22)
+    for j in hist.size():
+     var row=hist[j]
+     var y=231+40*j
+     var bad=row.slice(2).min()<0
+     txt(66,y,row[0],17)
+     txt(239,y,clock(row[1]/1000.)+(" *" if bad else ""),17,Color.SALMON if bad else SOFT)
+     txt(385,y,"%+.3f"%((row[1]-best)/1000.) if best else "—",17,LIME)
+     for col in range(2,row.size()): txt(548+(col-2)*129,y,clock(row[col]/1000.)+("*" if row[col]<0 else ""),17,Color.SALMON if row[col]<0 else SOFT)
+   txt(66,665,"红色和 * 为无效圈，记录实际用时。",18,LIME)
+   menu_button(HISTORY_TAB,"比赛记录" if history_lap_view else "单圈记录")
    menu_button(Rect2(1017,620,198,49),"返回菜单",false)
    return
   draw_menu()
@@ -1238,7 +1417,7 @@ func paint():
   rect(385,230,510,147)
   txt(426,280,"已驶出赛道" if invalid else "已通过组合弯",27,LIME)
   if practice==3: txt(692,280,"峰值侧滑角  %d°"%roundi(drift_peak),17,MINT)
-  txt(426,334,"R 重试    F2 / F3 换速度    Esc 返回",20)
+  txt(426,334,("%s 重试    F2 / F3 换速度    Esc 返回"%key_name(controls_keys.recover)),20)
  if mode in ["pause","finish"]:
   rect(0,0,1280,720,Color("05121b91"))
   txt(325,52,("" if mobile_mode else "F4   ")+QUALITY[quality]+"画质    /    %d × %d    /    %d FPS"%[low.size.x,low.size.y,frame_rate],18,LIME)
@@ -1253,16 +1432,16 @@ func paint():
    txt(374,row,"第 %d 圈"%(i+1),20)
    txt(520,row,clock(times[i])+("  无效" if times[i]<0 else ""),20,Color.SALMON if times[i]<0 else Color.WHITE)
    var delta=lap_difference(i)
-   var tint=SOFT if delta=="—" or i==0 else (MINT if times[i]<=times[i-1] else HOT)
+   var tint=SOFT if i==0 else (MINT if absf(times[i])<=absf(times[i-1]) else HOT)
    txt(746,row,delta,20,tint)
   txt(374,465,"总用时    "+clock(total)+("    含无效圈" if times.size() and times.min()<0 else ""),22)
   txt(374,507,"历史最佳总成绩    "+clock(oldtotal),20,SOFT)
-  if oldtotal and mode=="finish" and times.min()>0: txt(740,507,"%+.3f 秒"%(total-oldtotal),19,LIME)
+  if oldtotal and mode=="finish" and not times.is_empty(): txt(740,507,"%+.3f 秒"%(total-oldtotal),19,LIME)
   menu_button(Rect2(372,544,176,49),"继续" if mode=="pause" else "返回菜单",true)
   menu_button(Rect2(558,544,176,49),"重新比赛")
   menu_button(Rect2(744,544,176,49),"主菜单")
-  txt(375,623,"轻触按钮继续或重新比赛" if mobile_mode else "Enter / Esc  继续     R  重试     M  主菜单",16,SOFT)
-  if mobile_mode and mode=="pause": menu_button(LAYOUT_PAUSE_BUTTON,"按键布局")
+  txt(375,623,"轻触按钮继续或重新比赛" if mobile_mode else ("Enter / Esc  继续     %s  重试     M  主菜单"%key_name(controls_keys.recover)),16,SOFT)
+  if mode=="pause": menu_button(LAYOUT_PAUSE_BUTTON,"按键布局" if mobile_mode else "键位设置")
 
 func road_mat():
  var matl=ShaderMaterial.new()
@@ -1561,9 +1740,23 @@ func cockpit():
  hud.draw_set_transform(Vector2(x,wheel_top+wheel_size*.5),cockpit_wheel_angle,Vector2.ONE)
  hud.draw_texture_rect(steering_textures[car],Rect2(-wheel_size*.5,-wheel_size*.5,wheel_size,wheel_size),false)
  hud.draw_set_transform(Vector2.ZERO)
+func draw_lateral_g():
+ var center=142.
+ var magnitude=clampf(absf(lateral_g)/1.8,0.,1.)
+ var tint=Color("65d5d8") if absf(lateral_g)<1.3 else LIME
+ rect(24,631,236,65,Color("101922dc"))
+ txt(35,653,"L",13,SOFT)
+ txt(232,653,"R",13,SOFT)
+ numeral(center,653,"%.2f G"%absf(lateral_g),20,Color.WHITE,true,true)
+ rect(42,670,200,8,Color("4a5761"))
+ var width=100.*magnitude
+ rect(center-width if lateral_g<0. else center,670,width,8,tint)
+ rect(center-1.,666,2,16,Color.WHITE)
+
 func race_ui():
- cockpit()
+ if view==0: cockpit()
  virtual_gauge()
+ draw_lateral_g()
  if shift_notice>0.:
   rect(1005,542,236,26,Color("18232ad9"))
   txt(1029,561,"转速过高，暂缓降挡",15,Color.WHITE)
@@ -1611,10 +1804,8 @@ func race_ui():
   txt(42+side_shift,row+24,("右弯" if direction(idx+cue_dist/2-3).angle_to(direction(idx+cue_dist/2+3))>0 else "左弯")+"    %d m    /    %d km/h"%[cue_dist,roundi(cue*3.6)],16,HOT if speed>limits[idx] else LIME)
  if !ready_time and start_countdown==0. and mode=="drive":
   rect(440,220,400,37,Color("071019aa"))
-  txt(463,245,"倾斜转向    触屏油门及刹车" if mobile_mode else "↑  加速      A  刹车      ← →  转向",17)
- if warning_hold>0:
-  rect(528,107,224,37,SHADE)
-  txt(563,132,diagnosis,18,HOT)
+  txt(463,245,"倾斜转向    触屏油门及刹车" if mobile_mode else ("%s 加速   %s 刹车   %s %s 转向"%[key_name(controls_keys.throttle),key_name(controls_keys.brake),key_name(controls_keys.left),key_name(controls_keys.right)]),17)
+
 
 func radial_texture(colors,offsets,center,edge,width,height):
  var gradient=Gradient.new()
@@ -1715,7 +1906,7 @@ func draw_menu():
  poly([Vector2(0,0),Vector2(374,0),Vector2(330,720),Vector2(0,720)],"1c2026")
  numeral(30,60,"JUST RACE",36,Color.WHITE,false,true)
  rect(218,30,5,22,LIME)
- numeral(235,59,"1.1.5.2" if mobile_mode else "1.1.5",15,Color("b4bcc8"))
+ numeral(235,59,"1.1.6",15,Color("b4bcc8"))
  rect(28,82,5,28,LIME)
  txt(44,107,"计时赛",28)
  for i in range(5):
@@ -1732,7 +1923,7 @@ func draw_menu():
  menu_choice(419,"圈数",str(laps),3)
  menu_choice(460,"画质",QUALITY[quality],4)
  menu_choice(501,"变速箱","手动挡" if manual_transmission else "自动挡",5)
- txt(35,558,"倾斜手机转向 · 触屏操作" if mobile_mode else ("Q 降挡   /   E 升挡" if manual_transmission else "↑↓  选择    ←→  调整"),14,Color("abb4be"))
+ txt(35,558,"倾斜手机转向 · 触屏操作" if mobile_mode else (("%s 降挡   /   %s 升挡"%[key_name(controls_keys.downshift),key_name(controls_keys.upshift)]) if manual_transmission else "↑↓  选择    ←→  调整"),14,Color("abb4be"))
  menu_button(START_BUTTON,"▶   开始驾驶",true)
  menu_button(HISTORY_BUTTON,"历史成绩")
  menu_button(SETTINGS_BUTTON,"设置")
@@ -1760,7 +1951,7 @@ func draw_settings():
   hud.draw_line(Vector2(374,y+49),Vector2(904,y+49),Color("414752"),1.)
  txt(374,495,"简单和困难模式自动使用各自预设。",16,SOFT)
  menu_button(Rect2(694,531,210,47),"完成",true)
- if mobile_mode: menu_button(LAYOUT_SETTINGS_BUTTON,"按键布局")
+ menu_button(LAYOUT_SETTINGS_BUTTON,"按键布局" if mobile_mode else "键位设置")
 func menu_mouse(e):
  menu_hover=e.position
  if mode!="menu":
@@ -1771,7 +1962,9 @@ func menu_mouse(e):
     if practice: drill(practice)
     else: begin()
    elif Rect2(744,544,176,49).has_point(e.position): mode="menu"
-   elif mobile_mode and mode=="pause" and LAYOUT_PAUSE_BUTTON.has_point(e.position): open_mobile_layout()
+   elif mode=="pause" and LAYOUT_PAUSE_BUTTON.has_point(e.position):
+    if mobile_mode: open_mobile_layout()
+    else: open_keyboard_settings()
   return
  if e is InputEventMouseMotion:
   if show_drag and not history_open and not settings_open:
@@ -1783,11 +1976,13 @@ func menu_mouse(e):
   return
  var at=e.position
  if history_open:
+  if HISTORY_TAB.has_point(at): history_lap_view=!history_lap_view
   if Rect2(1017,620,198,49).has_point(at): history_open=false
   return
  if settings_open:
-  if mobile_mode and LAYOUT_SETTINGS_BUTTON.has_point(at):
-   open_mobile_layout()
+  if LAYOUT_SETTINGS_BUTTON.has_point(at):
+   if mobile_mode: open_mobile_layout()
+   else: open_keyboard_settings()
    return
   if Rect2(694,531,210,47).has_point(at): settings_open=false
   for i in 4:

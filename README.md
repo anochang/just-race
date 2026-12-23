@@ -6,9 +6,9 @@ Just Race is an independent lightweight racing time-trial game focused on respon
 
 ## 下载与运行 / Download
 
-- [Windows x64 V1.1.5](https://github.com/anochang/just-race/releases/download/v1.1.5/JustRace-v1.1.5-Windows-x64.zip)
-- [macOS Universal V1.1.5](https://github.com/anochang/just-race/releases/download/v1.1.5.2/JustRace-v1.1.5-macOS-Universal.zip)
-- [Android ARM64 V1.1.5.2](https://github.com/anochang/just-race/releases/download/v1.1.5.2/JustRace-v1.1.5.2-Android-arm64.apk)
+- [Windows x64 V1.1.6](https://github.com/anochang/just-race/releases/download/v1.1.6/JustRace-v1.1.6-Windows-x64.zip)
+- [macOS Universal V1.1.6](https://github.com/anochang/just-race/releases/download/v1.1.6/JustRace-v1.1.6-macOS-Universal.zip)
+- [Android ARM64 V1.1.6](https://github.com/anochang/just-race/releases/download/v1.1.6/JustRace-v1.1.6-Android-arm64.apk)
 
 完整解压 Windows 压缩包，双击 `JustRace.exe`。保持 `JustRace.pck` 与程序在同一目录。无需安装 Godot 或 Python，显卡需支持 OpenGL 3.3。
 
@@ -29,7 +29,7 @@ Android ARM64 横屏版支持手机倾斜转向和触屏驾驶，详见 [Android
 - 5 款车型，独立驾驶特性 / Five cars with individual handling.
 - 6 条真实赛道布局（场景和参数近似模拟） / Six real-world circuit layouts with approximate scenery.
 - 3 种难度、自动或手动变速箱 / Three difficulty levels and automatic or manual shifting.
-- 左舵驾驶舱、四档画质、旋转地图和圈速记录 / Cockpit view, four graphics presets, rotating map and lap timing.
+- 左舵驾驶舱和后方跟车视角、四档画质、旋转地图及实际圈速记录 / Cockpit and chase views, four graphics presets, rotating map and lap timing.
 - 120 Hz 驾驶物理，针对核显优化 / 120 Hz driving simulation, optimized for integrated GPUs.
 
 | 操作 | 键位 |
@@ -40,8 +40,12 @@ Android ARM64 横屏版支持手机倾斜转向和触屏驾驶，详见 [Android
 | 降挡 / Downshift | Q |
 | 升挡 / Upshift | E |
 | 暂停 / Pause | Esc / P |
+| 恢复车辆 / Recover | R |
+| 切换视角 / Camera | V |
 | 画质 / Graphics | F4 |
 | 全屏 / Fullscreen | F11 |
+
+默认键位可以在桌面版设置或暂停页面重新绑定。Android 支持自定义触控按钮布局。
 
 ## 源码 / Source
 
