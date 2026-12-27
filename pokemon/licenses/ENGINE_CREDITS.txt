@@ -1,0 +1,32 @@
+APEX 0.8 | Engine recordings and listening examples
+
+The following recordings and the adapted recording layers are credited under Creative Commons Attribution 3.0 Unported (CC BY 3.0).
+https://creativecommons.org/licenses/by/3.0/
+No endorsement by the creators or vehicle manufacturers is implied.
+
+MX-5 Miata 1.6L • Ride in Japan
+MAZDA MX5 Miata 1.6L exhaust sound sample (wKeTXxwpkS0)
+https://commons.wikimedia.org/wiki/File:Mazda_MX-5_Miata_-_engine_and_exhaust_sound_(YouTube_wKeTXxwpkS0).opus
+https://www.youtube.com/watch?v=wKeTXxwpkS0
+
+BMW M4 Competition • LA VLOGS
+BMW M4 Competition 450hp Acceleration 0 297 km h Launch Control (cURoZmhp53c)
+https://commons.wikimedia.org/wiki/File:BMW_M4_Competition_-_engine_and_exhaust_sound_(YouTube_cURoZmhp53c).opus
+https://www.youtube.com/watch?v=cURoZmhp53c
+
+Porsche GT3 RS • looping and RPM preparation by Justin Gaudelli
+https://github.com/justinagaudelli-eng/supercar-engine-sound/tree/main/public/samples/gt3rs
+https://github.com/justinagaudelli-eng/supercar-engine-sound/blob/main/public/samples/CREDITS.md
+Sources credited in that sample pack:
+Porsche 911 GT3 RS - engine and exhaust sound (YouTube 1t2wz1iLHJ4) by Supercars67
+https://commons.wikimedia.org/wiki/File:Porsche_911_GT3_RS_-_engine_and_exhaust_sound_(YouTube_1t2wz1iLHJ4).opus
+Porsche 911 GT3 RS - engine and exhaust sound (YouTube hpwTF8TXcaA) by NEW CARS 2015 Official
+https://commons.wikimedia.org/wiki/File:Porsche_911_GT3_RS_-_engine_and_exhaust_sound_(YouTube_hpwTF8TXcaA).opus
+Porsche 911 GT3 RS (991) - engine and exhaust sound (YouTube otznJ2rBoks) by Automotion Media
+https://commons.wikimedia.org/wiki/File:Porsche_911_GT3_RS_(991)_-_engine_and_exhaust_sound_(YouTube_otznJ2rBoks).opus
+
+Changes: selected excerpts, estimated crank speed and pitch correction, mono conversion, resampling, filtering, loudness adjustment, looping, additional RPM layers, mixing under game telemetry with wind and tyre sound. GT3 RS source loops were already pitch-flattened, looped and level-matched. Low-load BMW/Mazda layers are approximations. Some RPM bands are derived by pitch shifting adjacent bands. These recordings are not exact ND 2.0, G82 510 PS or exclusively 992 specifications.
+
+V1.0: Nissan GT-R R35 and Toyota GR Supra A90 use approximate adaptations of the existing six-cylinder recording bank, not recordings verified from these exact two vehicles.
+
+V1.1.1 surface audio: original procedural tire/grass/gravel/curb sound synthesis using wheel-contact blend, speed-dependent band-limited noise, nonperiodic impacts and stereo position. No third-party grass samples are included.

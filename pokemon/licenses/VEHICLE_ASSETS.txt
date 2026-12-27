@@ -1,0 +1,8 @@
+APEX 1.1 VEHICLE AND UI ART
+The car selector uses eight AI-generated exterior illustrations per vehicle, shown as a stepped turntable. No exterior vehicle mesh is instantiated during a race.
+Dashboard, gauge artwork and steering wheel textures are AI-generated original visual references based on the named production vehicle generations. The simulated infotainment displays and virtual speed and RPM readout are original runtime UI. Infotainment displays are illustrative visual interfaces, not functional navigation or radio services.
+Track-side advertising uses fictional APEX and other fictional motorsport names. Real track names and model names identify the simulated circuits and vehicles; APEX is not affiliated with manufacturers or track operators.
+
+V1.1.2: Five AI-generated manufacturer-inspired static infotainment startup splash images. Logos identify simulated vehicles; they are visual approximations, not original vehicle firmware assets.
+
+V1.1.4+: Circuit-themed trackside signs use AI-generated, approximated circuit marks. Just Race, formerly APEX, is an independent fan-made simulation; no endorsement or affiliation with car manufacturers or circuits is implied.
