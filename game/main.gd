@@ -64,6 +64,7 @@ var cam=Camera3D.new()
 var world=Node3D.new()
 var body=Node3D.new()
 var hud=Control.new()
+var mobile_pad=preload("res://mobile_pad.gd").new()
 var mobile_mode=OS.has_feature("android")
 var macos_mode=OS.has_feature("macos")
 var mobile_steering=preload("res://mobile_steering.gd").new()
@@ -200,6 +201,10 @@ func _ready():
 
 
  cfg.load("user://results.cfg")
+ if mobile_mode:
+  mobile_pad.setup(cfg)
+  Input.joy_connection_changed.connect(pad_connection)
+
  load_keyboard_bindings()
  view=clampi(cfg.get_value("display","camera_view",0),0,1)
  quality=cfg.get_value("display","v06_quality",2 if mobile_mode else 3)
@@ -787,7 +792,11 @@ func _process(dt):
    turn=mobile_steering.update(Input.get_gravity(),Input.get_accelerometer(),Input.get_gyroscope(),dt)
    throttle=maxf(throttle,mobile_pedal("gas"))
    stop=maxf(stop,mobile_pedal("brake"))
-  if Input.get_connected_joypads().size():
+  if mobile_mode and mobile_pad.device>=0:
+   turn=mobile_pad.steer()
+   throttle=maxf(throttle,mobile_pad.strength(2))
+   stop=maxf(stop,mobile_pad.strength(3))
+  elif not mobile_mode and Input.get_connected_joypads().size():
    var pad=Input.get_connected_joypads()[0]
    var axis=Input.get_joy_axis(pad,JOY_AXIS_LEFT_X)
    if abs(axis)>0.09: turn=sign(axis)*pow((abs(axis)-0.09)/0.91,1.45)
@@ -824,6 +833,17 @@ func _process(dt):
   var count=pb.get_frames_available()
   if count>0: pb.push_buffer(motor.render(count,self))
  hud.queue_redraw()
+func pad_connection(id,connected):
+ if connected:
+  if mobile_pad.device<0: mobile_pad.device=id
+ elif mobile_pad.device==id:
+  mobile_pad.device=-1
+  mobile_pad.held.clear()
+  mobile_pad.waiting=-1
+  pedal_touches.clear()
+  mobile_steering.reset()
+  if mode=="drive": mode="pause"
+
 func _notification(what):
  if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:
   pedal_touches.clear()
@@ -834,7 +854,10 @@ func _notification(what):
  elif mobile_mode and what==NOTIFICATION_WM_GO_BACK_REQUEST:
   pedal_touches.clear()
   menu_finger=-1
-  if mobile_layout_open: close_mobile_layout(false)
+  if mobile_pad.opened:
+   if mobile_pad.waiting>=0: mobile_pad.waiting=-1
+   else: mobile_pad.opened=false
+  elif mobile_layout_open: close_mobile_layout(false)
   elif mode=="drive": mode="pause"
   elif mode in ["pause","finish","retry"]: mode="menu"
   elif history_open: history_open=false
@@ -904,6 +927,14 @@ func _input(e):
    layout_drag(e.position-mobile_offset,-2)
   elif e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
    close_mobile_layout(false)
+  return
+ if mobile_mode and (e is InputEventJoypadButton or e is InputEventJoypadMotion):
+  mobile_pad.handle(self,e)
+  return
+ if mobile_mode and mobile_pad.opened and e is InputEventKey:
+  if e.pressed and e.keycode==KEY_ESCAPE:
+   mobile_pad.waiting=-1
+   mobile_pad.opened=false
   return
  if mobile_mode and (e is InputEventScreenTouch or e is InputEventScreenDrag):
   mobile_touch(e)
@@ -1804,7 +1835,7 @@ func race_ui():
   txt(42+side_shift,row+24,("右弯" if direction(idx+cue_dist/2-3).angle_to(direction(idx+cue_dist/2+3))>0 else "左弯")+"    %d m    /    %d km/h"%[cue_dist,roundi(cue*3.6)],16,HOT if speed>limits[idx] else LIME)
  if !ready_time and start_countdown==0. and mode=="drive":
   rect(440,220,400,37,Color("071019aa"))
-  txt(463,245,"倾斜转向    触屏油门及刹车" if mobile_mode else ("%s 加速   %s 刹车   %s %s 转向"%[key_name(controls_keys.throttle),key_name(controls_keys.brake),key_name(controls_keys.left),key_name(controls_keys.right)]),17)
+  txt(463,245,("手柄驾驶    按键可在设置中调整" if mobile_pad.device>=0 else "倾斜转向    触屏油门及刹车") if mobile_mode else ("%s 加速   %s 刹车   %s %s 转向"%[key_name(controls_keys.throttle),key_name(controls_keys.brake),key_name(controls_keys.left),key_name(controls_keys.right)]),17)
 
 
 func radial_texture(colors,offsets,center,edge,width,height):
@@ -1906,7 +1937,7 @@ func draw_menu():
  poly([Vector2(0,0),Vector2(374,0),Vector2(330,720),Vector2(0,720)],"1c2026")
  numeral(30,60,"JUST RACE",36,Color.WHITE,false,true)
  rect(218,30,5,22,LIME)
- numeral(235,59,"1.1.6",15,Color("b4bcc8"))
+ numeral(235,59,"1.1.6.1" if mobile_mode else "1.1.6",15,Color("b4bcc8"))
  rect(28,82,5,28,LIME)
  txt(44,107,"计时赛",28)
  for i in range(5):
@@ -1923,7 +1954,7 @@ func draw_menu():
  menu_choice(419,"圈数",str(laps),3)
  menu_choice(460,"画质",QUALITY[quality],4)
  menu_choice(501,"变速箱","手动挡" if manual_transmission else "自动挡",5)
- txt(35,558,"倾斜手机转向 · 触屏操作" if mobile_mode else (("%s 降挡   /   %s 升挡"%[key_name(controls_keys.downshift),key_name(controls_keys.upshift)]) if manual_transmission else "↑↓  选择    ←→  调整"),14,Color("abb4be"))
+ txt(35,558,("手柄已连接 · Y 设置" if mobile_pad.device>=0 else "倾斜手机转向 · 触屏操作") if mobile_mode else (("%s 降挡   /   %s 升挡"%[key_name(controls_keys.downshift),key_name(controls_keys.upshift)]) if manual_transmission else "↑↓  选择    ←→  调整"),14,Color("abb4be"))
  menu_button(START_BUTTON,"▶   开始驾驶",true)
  menu_button(HISTORY_BUTTON,"历史成绩")
  menu_button(SETTINGS_BUTTON,"设置")
@@ -1934,8 +1965,11 @@ func draw_menu():
  menu_button(Rect2(1200,600,47,43),"›")
  txt(1024,617,"拖动旋转",20)
  txt(1012,640,"8 角度浏览",13,Color("a9b3c2"))
- txt(409,681,"横屏驾驶    倾斜转向    发车前保持手机中正" if mobile_mode else "F11 全屏    F2 / F3 / F6 练习    Enter 开始",15,Color("a9b3c2"))
+ txt(409,681,("方向键选择和调整    A 开始驾驶    Y 设置" if mobile_pad.device>=0 else "横屏驾驶    倾斜转向    发车前保持手机中正") if mobile_mode else "F11 全屏    F2 / F3 / F6 练习    Enter 开始",15,Color("a9b3c2"))
 func draw_settings():
+ if mobile_mode and mobile_pad.opened:
+  mobile_pad.draw(self)
+  return
  rect(0,0,1280,720,Color("070a10b8"))
  rect(340,109,600,495,Color("23272f"))
  rect(340,109,600,2,LIME)
@@ -1951,6 +1985,7 @@ func draw_settings():
   hud.draw_line(Vector2(374,y+49),Vector2(904,y+49),Color("414752"),1.)
  txt(374,495,"简单和困难模式自动使用各自预设。",16,SOFT)
  menu_button(Rect2(694,531,210,47),"完成",true)
+ if mobile_mode: menu_button(mobile_pad.ENTRY,"手柄设置 / G8+")
  menu_button(LAYOUT_SETTINGS_BUTTON,"按键布局" if mobile_mode else "键位设置")
 func menu_mouse(e):
  menu_hover=e.position
@@ -1980,6 +2015,13 @@ func menu_mouse(e):
   if Rect2(1017,620,198,49).has_point(at): history_open=false
   return
  if settings_open:
+  if mobile_mode:
+   if mobile_pad.opened:
+    mobile_pad.click(at,cfg)
+    return
+   if mobile_pad.ENTRY.has_point(at):
+    mobile_pad.opened=true
+    return
   if LAYOUT_SETTINGS_BUTTON.has_point(at):
    if mobile_mode: open_mobile_layout()
    else: open_keyboard_settings()
