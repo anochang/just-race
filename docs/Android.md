@@ -1,7 +1,7 @@
 ﻿# Just Race Android / 红米 K70 适配
 
 ## 安装
-将 `JustRace-v1.1.6.1-Android-arm64.apk` 复制到 Android 手机，点击安装。首次安装本地 APK 时，系统可能要求允许当前文件管理器安装未知来源应用。应用为独立签名的 ARM64 安装包，无需单独安装 Godot、Java 或额外游戏数据包。
+将 `JustRace-v1.1.6.2-Android-arm64.apk` 复制到 Android 手机，点击安装。首次安装本地 APK 时，系统可能要求允许当前文件管理器安装未知来源应用。应用为独立签名的 ARM64 安装包，无需单独安装 Godot、Java 或额外游戏数据包。
 
 ## 操作
 - 横屏握持，左右倾斜手机转向。陀螺仪负责快速响应，重力传感器负责角度修正。首次发车时自动校准，驾驶中可轻触“校准”重新设定中位。
@@ -12,11 +12,13 @@
 - 60 FPS 为目标，驾驶物理采用 120 Hz 固定步长。
 
 ## GameSir G8+ 手柄
-让 Android 将 G8+ 识别为标准游戏手柄。连接后在主菜单查看“手柄已连接”，用方向键上下选择、左右调整，A 开始，Y 打开设置，再按 A 进入手柄设置。B 返回。菜单按键固定。
+检测到标准手柄后，游戏停用触屏和倾斜输入，隐藏虚拟驾驶按钮。最后一个手柄断开时自动暂停，恢复触屏和倾斜转向。未连接手柄时使用触屏模式。
 
-默认左摇杆左右转向，RT 油门，LT 刹车，RB 升挡，LB 降挡，X 回正，Start 暂停或继续。手动挡下可换挡。暂停时也可按 A 继续、B 回主菜单。连接时摇杆接管倾斜转向，触屏踏板仍可用。断开时比赛自动暂停，恢复后可用倾斜转向。
+主菜单用方向键上下选择、左右调整，A 开始，X 打开历史成绩，Y 打开设置，再按 A 进入手柄设置。B 返回。暂停时 A 继续、Y 重新比赛、B 回主菜单。
 
-在“设置 → 手柄设置 / G8+”中轻触任意驾驶操作，按下目标按键或将摇杆、扳机推过约三分之二行程。左右转向分开绑定。重复使用同一输入会交换两项绑定，设置自动保存在本机。再次轻触取消等待，点“恢复默认”重置。可通过每项下方的黄色条检查输入。不同连接模式下按键编号可能有差异，以实时输入为准。
+默认左摇杆转向，RT 油门，LT 刹车，RB 升挡，LB 降挡，X 回正，Y 切换视角，Start 暂停或继续。手动挡下可换挡。回正时清除触屏踏板状态，重置为一挡，当前圈无效。触屏模式下请重新按油门。手柄模式若起步时同时检测到油门和刹车，会提示刹车输入百分比。松开 LT 后仍有提示时，请在手柄设置中检查输入条和绑定。
+
+手柄设置中用方向键选择操作，按 A 后按目标按键或将摇杆、扳机推过约三分之二行程。等待 8 秒取消。重复输入会交换绑定，设置自动保存。Y 恢复默认。升级保留原有八项绑定，新增视角键优先使用 Y。
 
 已通过 Godot 模拟输入测试，尚未用实体 GameSir G8+ 验证。
 
@@ -29,7 +31,7 @@ Redmi K70 定位参考：[小米官方规格](https://www.mi.com/redmi-k70/specs
 使用 Godot 4.4.1、Android SDK 34、OpenJDK 17 和 Android release export template。Android 导出预设位于 `game/export_presets.cfg`。签名使用本地保存的 release keystore；签名文件和密码保留于 Git 忽略的本地工具目录。可通过 Godot 的 Android 导出环境变量提供签名参数。
 
 ```powershell
-godot --headless --path game --export-release Android ../dist/JustRace-v1.1.6.1-Android-arm64.apk
+godot --headless --path game --export-release Android ../dist/JustRace-v1.1.6.2-Android-arm64.apk
 ```
 
 参考：[Godot Android 导出文档](https://docs.godotengine.org/en/4.4/tutorials/export/exporting_for_android.html)。移动端中文字体为 Noto Sans SC 的子集，许可见 [NotoSansSC-OFL.txt](NotoSansSC-OFL.txt)。

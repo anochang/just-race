@@ -47,6 +47,7 @@ var spin=0.0
 var steer=0.0
 var gas=0.0
 var brake=0.0
+var brake_warning=0.
 var offset=0.0
 var timer=0.0
 var total=0.0
@@ -320,6 +321,7 @@ func lap_history_for(namekey):
  return result
 
 func reset():
+ brake_warning=0.
  pedal_touches.clear()
  menu_finger=-1
  if mobile_mode:
@@ -439,6 +441,11 @@ func step(turn,throttle,stop):
     cue=next
     cue_dist=j*2
  var automatic=0. if grass else clamp((speed-limit+1.2)*0.65,0,1)*aid(1)
+ # Show a live brake conflict instead of silently overriding an actual brake.
+ if pad_active() and speed<.5 and throttle>.25 and stop>.12:
+  brake_warning+=DT
+ else:
+  brake_warning=0.
  var old_gas=gas
  gas=approach(gas,throttle*(1-max(stop,automatic)),5)
  brake=approach(brake,max(stop,automatic),10)
@@ -574,6 +581,15 @@ func clear_slip():
  rev_match=0.
 func recover():
  clear_slip()
+ pedal_touches.clear()
+ menu_finger=-1
+ pitch=0.
+ lateral_g=0.
+ load_f=0.
+ load_r=0.
+ ready_time=1
+ acc=0.
+ brake_warning=0.
  pending_shift=0
  shift_notice=0.
  gear_time=0.
@@ -788,15 +804,15 @@ func _process(dt):
   var turn=key(controls_keys.right)-key(controls_keys.left)
   var throttle=key(controls_keys.throttle)
   var stop=key(controls_keys.brake)
-  if mobile_mode:
+  if pad_active():
+   turn=mobile_pad.steer()
+   throttle=mobile_pad.strength(2)
+   stop=mobile_pad.strength(3)
+  elif mobile_mode:
    turn=mobile_steering.update(Input.get_gravity(),Input.get_accelerometer(),Input.get_gyroscope(),dt)
    throttle=maxf(throttle,mobile_pedal("gas"))
    stop=maxf(stop,mobile_pedal("brake"))
-  if mobile_mode and mobile_pad.device>=0:
-   turn=mobile_pad.steer()
-   throttle=maxf(throttle,mobile_pad.strength(2))
-   stop=maxf(stop,mobile_pad.strength(3))
-  elif not mobile_mode and Input.get_connected_joypads().size():
+  elif Input.get_connected_joypads().size():
    var pad=Input.get_connected_joypads()[0]
    var axis=Input.get_joy_axis(pad,JOY_AXIS_LEFT_X)
    if abs(axis)>0.09: turn=sign(axis)*pow((abs(axis)-0.09)/0.91,1.45)
@@ -833,16 +849,31 @@ func _process(dt):
   var count=pb.get_frames_available()
   if count>0: pb.push_buffer(motor.render(count,self))
  hud.queue_redraw()
+func pad_active():
+ return mobile_mode and mobile_pad.device>=0
+
 func pad_connection(id,connected):
  if connected:
-  if mobile_pad.device<0: mobile_pad.device=id
+  if pad_active(): return
+  mobile_pad.device=id
+  if mobile_layout_open: close_mobile_layout(false)
  elif mobile_pad.device==id:
   mobile_pad.device=-1
-  mobile_pad.held.clear()
-  mobile_pad.waiting=-1
-  pedal_touches.clear()
-  mobile_steering.reset()
+  for other in Input.get_connected_joypads():
+   if other!=id:
+    mobile_pad.device=other
+    break
   if mode=="drive": mode="pause"
+ else: return
+ mobile_pad.held.clear()
+ mobile_pad.waiting=-1
+ pedal_touches.clear()
+ menu_finger=-1
+ show_drag=false
+ mobile_steering.reset()
+ brake_warning=0.
+ gas=0.
+ brake=0.
 
 func _notification(what):
  if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:
@@ -907,6 +938,8 @@ func drill(k):
  mode="drive"
  camera_update()
 func _input(e):
+ if pad_active() and (e is InputEventScreenTouch or e is InputEventScreenDrag or e is InputEventMouse):
+  return
  if keyboard_settings_open:
   if e is InputEventKey and e.pressed and not e.echo:
    if e.keycode==KEY_ESCAPE:
@@ -1443,7 +1476,11 @@ func paint():
   return
 
  race_ui()
- if mobile_mode and mode=="drive": draw_mobile_controls()
+ if mobile_mode and mode=="drive":
+  if not pad_active(): draw_mobile_controls()
+  elif brake_warning>.4:
+   rect(438,279,404,46,INK)
+   txt(459,310,"刹车输入 %d%%   请松开刹车或检查绑定"%roundi(100*mobile_pad.strength(3)),19,LIME)
  if mode=="retry":
   rect(385,230,510,147)
   txt(426,280,"已驶出赛道" if invalid else "已通过组合弯",27,LIME)
@@ -1471,6 +1508,9 @@ func paint():
   menu_button(Rect2(372,544,176,49),"继续" if mode=="pause" else "返回菜单",true)
   menu_button(Rect2(558,544,176,49),"重新比赛")
   menu_button(Rect2(744,544,176,49),"主菜单")
+  if pad_active():
+   txt(375,623,"A 继续 / 返回     Y 重新比赛     B 主菜单",17,SOFT)
+   return
   txt(375,623,"轻触按钮继续或重新比赛" if mobile_mode else ("Enter / Esc  继续     %s  重试     M  主菜单"%key_name(controls_keys.recover)),16,SOFT)
   if mode=="pause": menu_button(LAYOUT_PAUSE_BUTTON,"按键布局" if mobile_mode else "键位设置")
 
@@ -1805,7 +1845,7 @@ func race_ui():
   hud.draw_line(Vector2(496,106),Vector2(784,106),LIME,2.)
   txt(591,138,"最后一圈",23,LIME)
  if minimal: return
- var side_shift=maxf(0.,150.-mobile_offset.x) if mobile_mode else 0.
+ var side_shift=maxf(0.,150.-mobile_offset.x) if mobile_mode and not pad_active() else 0.
  rect(24+side_shift,29,260,100,SHADE)
  rect(24+side_shift,29,4,100,MINT)
  txt(42+side_shift,55,("侧滑练习" if practice==3 else ("首弯练习" if practice else "第 %d/%d 圈"%[mini(laps,times.size()+1),laps])),17,Color.WHITE)
@@ -1937,7 +1977,7 @@ func draw_menu():
  poly([Vector2(0,0),Vector2(374,0),Vector2(330,720),Vector2(0,720)],"1c2026")
  numeral(30,60,"JUST RACE",36,Color.WHITE,false,true)
  rect(218,30,5,22,LIME)
- numeral(235,59,"1.1.6.1" if mobile_mode else "1.1.6",15,Color("b4bcc8"))
+ numeral(235,59,"1.1.6.2" if mobile_mode else "1.1.6",15,Color("b4bcc8"))
  rect(28,82,5,28,LIME)
  txt(44,107,"计时赛",28)
  for i in range(5):
@@ -1965,7 +2005,7 @@ func draw_menu():
  menu_button(Rect2(1200,600,47,43),"›")
  txt(1024,617,"拖动旋转",20)
  txt(1012,640,"8 角度浏览",13,Color("a9b3c2"))
- txt(409,681,("方向键选择和调整    A 开始驾驶    Y 设置" if mobile_pad.device>=0 else "横屏驾驶    倾斜转向    发车前保持手机中正") if mobile_mode else "F11 全屏    F2 / F3 / F6 练习    Enter 开始",15,Color("a9b3c2"))
+ txt(409,681,("方向键选择和调整    A 开始驾驶    Y 设置    X 历史成绩" if mobile_pad.device>=0 else "横屏驾驶    倾斜转向    发车前保持手机中正") if mobile_mode else "F11 全屏    F2 / F3 / F6 练习    Enter 开始",15,Color("a9b3c2"))
 func draw_settings():
  if mobile_mode and mobile_pad.opened:
   mobile_pad.draw(self)
@@ -1978,7 +2018,7 @@ func draw_settings():
  var labels=["转向灵敏度","弯前自动减速","牵引及稳定","ABS"]
  for i in 4:
   var y=224+i*62
-  txt(374,y+29,labels[i],20)
+  txt(374,y+29,labels[i],20,LIME if pad_active() and mobile_pad.assist_row==i else Color.WHITE)
   menu_button(Rect2(690,y,48,40),"−")
   numeral(785,y+28,"%d%%"%assist[i],21,Color.WHITE,true,true)
   menu_button(Rect2(833,y,48,40),"+")
@@ -1986,6 +2026,9 @@ func draw_settings():
  txt(374,495,"简单和困难模式自动使用各自预设。",16,SOFT)
  menu_button(Rect2(694,531,210,47),"完成",true)
  if mobile_mode: menu_button(mobile_pad.ENTRY,"手柄设置 / G8+")
+ if pad_active():
+  txt(374,561,"A 手柄设置    B 返回",18,LIME)
+  return
  menu_button(LAYOUT_SETTINGS_BUTTON,"按键布局" if mobile_mode else "键位设置")
 func menu_mouse(e):
  menu_hover=e.position
@@ -2073,7 +2116,7 @@ func rpm_point(t):
 func virtual_gauge():
  var scale_factor=.83 if car==2 else 1.
  var origin=Vector2(1252,696)*(1.-scale_factor)
- if mobile_mode and mobile_offset.x<150.:
+ if mobile_mode and not pad_active() and mobile_offset.x<150.:
   scale_factor=.84
   origin=Vector2(1090.+mobile_offset.x,696)-Vector2(1252,696)*scale_factor
  hud.draw_set_transform(origin,0.,Vector2.ONE*scale_factor)
