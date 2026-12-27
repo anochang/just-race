@@ -1,7 +1,7 @@
 ﻿# Just Race Android / 红米 K70 适配
 
 ## 安装
-将 `JustRace-v1.1.6.2-Android-arm64.apk` 复制到 Android 手机，点击安装。首次安装本地 APK 时，系统可能要求允许当前文件管理器安装未知来源应用。应用为独立签名的 ARM64 安装包，无需单独安装 Godot、Java 或额外游戏数据包。
+将 `JustRace-v1.1.6.3-Android-arm64.apk` 复制到 Android 手机，点击安装。首次安装本地 APK 时，系统可能要求允许当前文件管理器安装未知来源应用。应用为独立签名的 ARM64 安装包，无需单独安装 Godot、Java 或额外游戏数据包。
 
 ## 操作
 - 横屏握持，左右倾斜手机转向。陀螺仪负责快速响应，重力传感器负责角度修正。首次发车时自动校准，驾驶中可轻触“校准”重新设定中位。
@@ -14,7 +14,9 @@
 ## GameSir G8+ 手柄
 检测到标准手柄后，游戏停用触屏和倾斜输入，隐藏虚拟驾驶按钮。最后一个手柄断开时自动暂停，恢复触屏和倾斜转向。未连接手柄时使用触屏模式。
 
-主菜单用方向键上下选择、左右调整，A 开始，X 打开历史成绩，Y 打开设置，再按 A 进入手柄设置。B 返回。暂停时 A 继续、Y 重新比赛、B 回主菜单。
+左摇杆或方向键上下移动白框，左右调整当前选项，A 确认，B 返回。Start 开始比赛，X 打开历史成绩，Y 打开设置，再按 A 进入手柄设置。LB / RB 切换车辆展示角度。暂停和结算时可左右选择、按 A 确认，Y 重新比赛，B 回主菜单。
+
+若松开扳机时仍显示 48% 刹车，在手柄设置中分别按下并完全松开 LT 和 RT，保持松开，按 X 校准。检查松开时油门、刹车均为 0%，全按时各为 100%。游戏按手柄名称和 GUID 保存校准，两个版本需要分别设置。校准适用于静止值为 0 或约 0.5 的 LT / RT 轴。若松开后仍显示异常，请检查刹车绑定是否对应 LT。Y 恢复默认会清除当前手柄的校准和自定义绑定。
 
 默认左摇杆转向，RT 油门，LT 刹车，RB 升挡，LB 降挡，X 回正，Y 切换视角，Start 暂停或继续。手动挡下可换挡。回正时清除触屏踏板状态，重置为一挡，当前圈无效。触屏模式下请重新按油门。手柄模式若起步时同时检测到油门和刹车，会提示刹车输入百分比。松开 LT 后仍有提示时，请在手柄设置中检查输入条和绑定。
 
@@ -31,7 +33,7 @@ Redmi K70 定位参考：[小米官方规格](https://www.mi.com/redmi-k70/specs
 使用 Godot 4.4.1、Android SDK 34、OpenJDK 17 和 Android release export template。Android 导出预设位于 `game/export_presets.cfg`。签名使用本地保存的 release keystore；签名文件和密码保留于 Git 忽略的本地工具目录。可通过 Godot 的 Android 导出环境变量提供签名参数。
 
 ```powershell
-godot --headless --path game --export-release Android ../dist/JustRace-v1.1.6.2-Android-arm64.apk
+godot --headless --path game --export-release Android ../dist/JustRace-v1.1.6.3-Android-arm64.apk
 ```
 
 参考：[Godot Android 导出文档](https://docs.godotengine.org/en/4.4/tutorials/export/exporting_for_android.html)。移动端中文字体为 Noto Sans SC 的子集，许可见 [NotoSansSC-OFL.txt](NotoSansSC-OFL.txt)。

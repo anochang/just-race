@@ -8,8 +8,8 @@ Just Race is an independent lightweight racing time-trial game focused on respon
 
 - [Windows x64 V1.1.6](https://github.com/anochang/just-race/releases/download/v1.1.6/JustRace-v1.1.6-Windows-x64.zip)
 - [macOS Universal V1.1.6](https://github.com/anochang/just-race/releases/download/v1.1.6/JustRace-v1.1.6-macOS-Universal.zip)
-- [Android ARM64 V1.1.6.2](https://github.com/anochang/just-race/releases/download/v1.1.6.2/JustRace-v1.1.6.2-Android-arm64.apk)
-- [宝可梦特别版 · Android ARM64 V1.1.6.2](https://github.com/anochang/just-race/releases/download/pokemon-v1.1.6.2/JustRace-Pokemon-v1.1.6.2-Android-arm64.apk)
+- [Android ARM64 V1.1.6.3](https://github.com/anochang/just-race/releases/download/v1.1.6.3/JustRace-v1.1.6.3-Android-arm64.apk)
+- [宝可梦特别版 · Android ARM64 V1.1.6.3](https://github.com/anochang/just-race/releases/download/pokemon-v1.1.6.3/JustRace-Pokemon-v1.1.6.3-Android-arm64.apk)
 
 完整解压 Windows 压缩包，双击 `JustRace.exe`。保持 `JustRace.pck` 与程序在同一目录。无需安装 Godot 或 Python，显卡需支持 OpenGL 3.3。
 

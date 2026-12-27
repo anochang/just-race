@@ -204,6 +204,7 @@ func _ready():
  cfg.load("user://results.cfg")
  if mobile_mode:
   mobile_pad.setup(cfg)
+  if pad_active(): selected=1
   Input.joy_connection_changed.connect(pad_connection)
 
  load_keyboard_bindings()
@@ -856,6 +857,7 @@ func pad_connection(id,connected):
  if connected:
   if pad_active(): return
   mobile_pad.device=id
+  if mode=="menu": selected=1
   if mobile_layout_open: close_mobile_layout(false)
  elif mobile_pad.device==id:
   mobile_pad.device=-1
@@ -865,6 +867,7 @@ func pad_connection(id,connected):
     break
   if mode=="drive": mode="pause"
  else: return
+ mobile_pad.load_triggers(cfg)
  mobile_pad.held.clear()
  mobile_pad.waiting=-1
  pedal_touches.clear()
@@ -894,6 +897,7 @@ func _notification(what):
   elif history_open: history_open=false
   elif settings_open: settings_open=false
 func begin():
+ mobile_pad.result_focus=0
  leave_showroom()
  load_track()
  build()
@@ -1480,7 +1484,7 @@ func paint():
   if not pad_active(): draw_mobile_controls()
   elif brake_warning>.4:
    rect(438,279,404,46,INK)
-   txt(459,310,"刹车输入 %d%%   请松开刹车或检查绑定"%roundi(100*mobile_pad.strength(3)),19,LIME)
+   txt(459,310,"刹车输入 %d%%   松开 LT 或到手柄设置校准"%roundi(100*mobile_pad.strength(3)),19,LIME)
  if mode=="retry":
   rect(385,230,510,147)
   txt(426,280,"已驶出赛道" if invalid else "已通过组合弯",27,LIME)
@@ -1509,7 +1513,8 @@ func paint():
   menu_button(Rect2(558,544,176,49),"重新比赛")
   menu_button(Rect2(744,544,176,49),"主菜单")
   if pad_active():
-   txt(375,623,"A 继续 / 返回     Y 重新比赛     B 主菜单",17,SOFT)
+   hud.draw_rect(Rect2(369+mobile_pad.result_focus*186,541,182,55),LIME,false,3.)
+   txt(375,623,"左右选择    A 确认    Y 重新比赛    B 主菜单",17,SOFT)
    return
   txt(375,623,"轻触按钮继续或重新比赛" if mobile_mode else ("Enter / Esc  继续     %s  重试     M  主菜单"%key_name(controls_keys.recover)),16,SOFT)
   if mode=="pause": menu_button(LAYOUT_PAUSE_BUTTON,"按键布局" if mobile_mode else "键位设置")
@@ -1977,7 +1982,7 @@ func draw_menu():
  poly([Vector2(0,0),Vector2(374,0),Vector2(330,720),Vector2(0,720)],"1c2026")
  numeral(30,60,"JUST RACE",36,Color.WHITE,false,true)
  rect(218,30,5,22,LIME)
- numeral(235,59,"1.1.6.2" if mobile_mode else "1.1.6",15,Color("b4bcc8"))
+ numeral(235,59,"1.1.6.3" if mobile_mode else "1.1.6",15,Color("b4bcc8"))
  rect(28,82,5,28,LIME)
  txt(44,107,"计时赛",28)
  for i in range(5):
@@ -1994,10 +1999,19 @@ func draw_menu():
  menu_choice(419,"圈数",str(laps),3)
  menu_choice(460,"画质",QUALITY[quality],4)
  menu_choice(501,"变速箱","手动挡" if manual_transmission else "自动挡",5)
- txt(35,558,("手柄已连接 · Y 设置" if mobile_pad.device>=0 else "倾斜手机转向 · 触屏操作") if mobile_mode else (("%s 降挡   /   %s 升挡"%[key_name(controls_keys.downshift),key_name(controls_keys.upshift)]) if manual_transmission else "↑↓  选择    ←→  调整"),14,Color("abb4be"))
+ txt(35,558,("上下选择  左右调整  A 确认  Y 设置" if mobile_pad.device>=0 else "倾斜手机转向 · 触屏操作") if mobile_mode else (("%s 降挡   /   %s 升挡"%[key_name(controls_keys.downshift),key_name(controls_keys.upshift)]) if manual_transmission else "↑↓  选择    ←→  调整"),14,Color("abb4be"))
  menu_button(START_BUTTON,"▶   开始驾驶",true)
  menu_button(HISTORY_BUTTON,"历史成绩")
  menu_button(SETTINGS_BUTTON,"设置")
+ if pad_active() and not settings_open and not history_open:
+  var target
+  match selected:
+   1: target=Rect2(28,125+car*38,290,37)
+   6: target=START_BUTTON
+   7: target=HISTORY_BUTTON
+   8: target=SETTINGS_BUTTON
+   _: target=Rect2(28,337+[0,2,3,4,5].find(selected)*41,290,40)
+  hud.draw_rect(target.grow(1),Color.WHITE,false,2.)
  rect(385,590,7,49,LIME)
  numeral(409,608,CARS[car],28,Color.WHITE,false,true)
  numeral(410,637,ENGINE_DESC[car],19,Color("a9b3c2"))
